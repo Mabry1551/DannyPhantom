@@ -9,4 +9,5 @@ Build/
 *.xcworkspace
 *.VC.db
 *.opensdf
-*.sdf.claude/
+*.sdf
+.claude/
