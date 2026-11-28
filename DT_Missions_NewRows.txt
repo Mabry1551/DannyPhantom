@@ -1,0 +1,86 @@
+# DT_Missions Data Table Rows to Add
+
+Add these 9 rows to your DT_Missions data table in Unreal Editor:
+
+## Mission_02
+- MissionID: Mission_02
+- Title: Ghost Portal Investigation
+- Objectives: 
+  1. Defeat 4 ghosts in the area
+  2. Collect 10 ecto-energy orbs
+  3. Investigate the mysterious location 2
+  4. Rescue 2 trapped civilians
+
+## Mission_03  
+- MissionID: Mission_03
+- Title: Fenton Works Defense
+- Objectives:
+  1. Defeat 6 ghosts in the area
+  2. Collect 15 ecto-energy orbs
+  3. Investigate the mysterious location 3
+  4. Rescue 3 trapped civilians
+
+## Mission_04
+- MissionID: Mission_04
+- Title: Casper High School Mystery
+- Objectives:
+  1. Defeat 8 ghosts in the area
+  2. Collect 20 ecto-energy orbs
+  3. Investigate the mysterious location 4
+  4. Rescue 4 trapped civilians
+
+## Mission_05
+- MissionID: Mission_05
+- Title: Vlad Masters Confrontation
+- Objectives:
+  1. Defeat 10 ghosts in the area
+  2. Collect 25 ecto-energy orbs
+  3. Investigate the mysterious location 5
+  4. Rescue 5 trapped civilians
+
+## Mission_06
+- MissionID: Mission_06
+- Title: Ghost Zone Exploration
+- Objectives:
+  1. Defeat 12 ghosts in the area
+  2. Collect 30 ecto-energy orbs
+  3. Investigate the mysterious location 6
+  4. Rescue 6 trapped civilians
+
+## Mission_07
+- MissionID: Mission_07
+- Title: Team Phantom Assembly
+- Objectives:
+  1. Defeat 14 ghosts in the area
+  2. Collect 35 ecto-energy orbs
+  3. Investigate the mysterious location 7
+  4. Rescue 7 trapped civilians
+
+## Mission_08
+- MissionID: Mission_08
+- Title: Ecto-Energy Crisis
+- Objectives:
+  1. Defeat 16 ghosts in the area
+  2. Collect 40 ecto-energy orbs
+  3. Investigate the mysterious location 8
+  4. Rescue 8 trapped civilians
+
+## Mission_09
+- MissionID: Mission_09
+- Title: Phantom Family Reunion
+- Objectives:
+  1. Defeat 18 ghosts in the area
+  2. Collect 45 ecto-energy orbs
+  3. Investigate the mysterious location 9
+  4. Rescue 9 trapped civilians
+
+## Mission_10
+- MissionID: Mission_10
+- Title: Final Ghost Battle
+- Objectives:
+  1. Defeat 20 ghosts in the area
+  2. Collect 50 ecto-energy orbs
+  3. Investigate the mysterious location 10
+  4. Rescue 10 trapped civilians
+
+Open DT_Missions in Unreal Editor > Data Table window > Add rows with these values. Set MissionState to Available for all. Leave other fields as defaults.

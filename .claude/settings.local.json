@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__unreal-editor__execute_script"
+    ]
+  }
+}
