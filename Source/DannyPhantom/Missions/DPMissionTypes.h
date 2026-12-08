@@ -1,0 +1,143 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataAsset.h"
+#include "Core/DPTypes.h"
+#include "DPMissionTypes.generated.h"
+
+class ULevelSequence;
+
+UENUM(BlueprintType)
+enum class EDPObjectiveType : uint8
+{
+	/** Walk into a DPObjectiveTrigger whose tag matches TargetTag. */
+	ReachArea,
+	/** Press Interact on a DPInteractable (story NPC, object) whose tag matches TargetTag. */
+	Interact,
+	/** Defeat every ghost of the DPGhostWave whose tag matches TargetTag (or Count ghosts). */
+	DefeatGhosts,
+	/** Play the dialogue scene named by TargetTag (rows TargetTag_1, TargetTag_2 ... in DT_Dialogue). */
+	PlayDialogue,
+	/** Wait WaitSeconds. */
+	Wait,
+	/** Completed by a Blueprint calling Report Objective Event with Custom and the tag. */
+	Custom,
+	/** Plays the Cutscene level sequence (with DialogueOnStart over it). Ends when both are done, or when the player skips with Interact. */
+	Cutscene,
+	/** Done when the map named by TargetTag (e.g. FentonWorks) finishes loading, or right away if the player is already there. */
+	ReachMap
+};
+
+USTRUCT(BlueprintType)
+struct FDPObjective
+{
+	GENERATED_BODY()
+
+	/** Shown on the HUD, e.g. "Get to Mr. Lancer's class". */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	FText Text;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	EDPObjectiveType Type = EDPObjectiveType::ReachArea;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	FName TargetTag;
+
+	/** How many events are needed (e.g. ghosts to defeat). 0 for DefeatGhosts = the whole wave. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective", meta = (ClampMin = "0"))
+	int32 Count = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective", meta = (EditCondition = "Type == EDPObjectiveType::Wait"))
+	float WaitSeconds = 0.f;
+
+	/** Dialogue scene played when the objective begins (rows Name_1, Name_2 ...). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	FName DialogueOnStart;
+
+	/** Dialogue scene played when the objective is done, before the next one begins. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	FName DialogueOnComplete;
+
+	/** Powers unlocked when this objective is done (e.g. the transformation). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	TArray<EDPPower> UnlockPowers;
+
+	/** Story flags set when this objective is done. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	TArray<FName> SetStoryFlags;
+
+	/** Actor tag the HUD marker points at (e.g. a teleporter tagged WP_ToFentonWorks). If no actor in the current map has it, or it is empty, the marker points at the objective's own trigger (Reach Area) or character (Interact). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	FName WaypointTag;
+
+	/** Cutscene objectives: the Level Sequence to play. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective|Cutscene")
+	TSoftObjectPtr<ULevelSequence> Cutscene;
+
+	/** Cutscene objectives: seconds into the cutscene before DialogueOnStart begins. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective|Cutscene", meta = (ClampMin = "0"))
+	float DialogueDelay = 0.f;
+
+	/** Friends who start walking with Danny when this objective begins (they keep following across maps). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective|Followers")
+	TArray<EDPCompanion> StartFollowing;
+
+	/** Friends who stop following when this objective begins. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective|Followers")
+	TArray<EDPCompanion> StopFollowing;
+
+	/** When the objective ends, the player is moved to the actor with this tag (e.g. where the cutscene left Danny). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	FName TeleportPlayerTo;
+};
+
+/** One story mission: objectives in order, then rewards. Create in the editor as a Data Asset of this class. */
+UCLASS(BlueprintType)
+class DANNYPHANTOM_API UDPMissionData : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	/** e.g. "M1". Recorded as complete in the progress save. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission")
+	FName MissionId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission")
+	FText Title;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission")
+	TArray<FDPObjective> Objectives;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission|Dialogue")
+	FName DialogueOnStart;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission|Dialogue")
+	FName DialogueOnComplete;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission|Rewards")
+	TArray<EDPPower> RewardPowers;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission|Rewards")
+	TArray<EDPCompanion> RewardCompanions;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission|Rewards")
+	TMap<EDPZone, EDPZoneState> ZoneChanges;
+
+	/** Zones liberated by this mission (sets Peaceful and unlocks the zone power). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission|Rewards")
+	TArray<EDPZone> LiberateZones;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission|Rewards")
+	TArray<FName> RewardStoryFlags;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission|Rewards", meta = (ClampMin = "0"))
+	int32 RewardUpgradePoints = 0;
+
+	/** Started automatically when this mission ends (optional). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission")
+	TSoftObjectPtr<UDPMissionData> NextMission;
+
+	/** Map to open after the mission ends (optional), e.g. /Game/ThirdPerson/Maps/FentonWorks/FentonWorks. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission")
+	TSoftObjectPtr<UWorld> TravelToMapOnComplete;
+};

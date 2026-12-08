@@ -9,5 +9,6 @@ public class DannyPhantomEditorTarget : TargetRules
 		DefaultBuildSettings = BuildSettingsVersion.V7;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8;
 		ExtraModuleNames.Add("DannyPhantom");
+		ExtraModuleNames.Add("DannyPhantomEditor");
 	}
 }

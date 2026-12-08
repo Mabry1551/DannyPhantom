@@ -17,7 +17,10 @@ public class DannyPhantom : ModuleRules
 			"NavigationSystem",
 			"UMG",
 			"Slate",
-			"SlateCore"
+			"SlateCore",
+			"Niagara",
+			"LevelSequence",
+			"MovieScene"
 		});
 
 		PublicIncludePaths.Add("DannyPhantom");

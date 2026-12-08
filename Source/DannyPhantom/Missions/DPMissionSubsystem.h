@@ -1,0 +1,147 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "Missions/DPMissionTypes.h"
+#include "DPMissionSubsystem.generated.h"
+
+class UDPMissionHudWidget;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FDPOnMissionEvent, UDPMissionData*, Mission);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FDPOnObjectiveChanged, int32, ObjectiveIndex);
+
+/**
+ * Runs one story mission at a time: plays its dialogue, tracks the current objective, listens for
+ * objective events (triggers, interactions, ghost waves), hands out rewards and saves progress.
+ */
+UCLASS()
+class DANNYPHANTOM_API UDPMissionSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	static UDPMissionSubsystem* Get(const UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	bool StartMission(UDPMissionData* Mission);
+
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	void AbandonMission();
+
+	/** Something happened that may complete the current objective (trigger entered, interact, ghost defeated, custom). */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	void ReportObjectiveEvent(EDPObjectiveType Type, FName Tag, int32 Amount = 1);
+
+	/** A ghost wave with this tag has no ghosts left. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	void ReportWaveCleared(FName WaveTag);
+
+	/** Debug: completes the current objective. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	void SkipObjective();
+
+	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Missions")
+	bool IsMissionActive() const { return ActiveMission != nullptr; }
+
+	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Missions")
+	UDPMissionData* GetActiveMission() const { return ActiveMission; }
+
+	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Missions")
+	int32 GetObjectiveIndex() const { return ObjectiveIndex; }
+
+	/** False if no objective is active. */
+	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Missions")
+	bool GetCurrentObjective(FDPObjective& OutObjective) const;
+
+	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Missions")
+	int32 GetObjectiveProgress() const { return ObjectiveProgress; }
+
+	/** True if the current objective is of this type and tag. */
+	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Missions")
+	bool IsCurrentObjective(EDPObjectiveType Type, FName Tag) const;
+
+	/** Testing: plays the current mission by itself (walks into triggers, talks to NPCs, skips dialogue and fights). */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	void SetAutoPlay(bool bEnabled);
+
+	/** If a cutscene objective is playing, ends it now (sequence and its dialogue). True if it skipped one. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	bool TrySkipCutscene();
+
+	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Missions")
+	bool IsCutscenePlaying() const { return bCutsceneActive; }
+
+	/** The actor the HUD marker points at for the current objective, or null. */
+	AActor* ResolveWaypointActor(UWorld* World) const;
+
+	/** Interact prompt in the HUD (empty to hide). */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	void SetInteractPrompt(const FText& Prompt);
+
+	/** Friends currently walking with Danny because of a mission. */
+	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Missions")
+	TArray<EDPCompanion> GetStoryFollowers() const { return StoryFollowers.Array(); }
+
+	UPROPERTY(BlueprintAssignable, Category = "Danny Phantom|Missions")
+	FDPOnMissionEvent OnMissionStarted;
+
+	UPROPERTY(BlueprintAssignable, Category = "Danny Phantom|Missions")
+	FDPOnObjectiveChanged OnObjectiveChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "Danny Phantom|Missions")
+	FDPOnMissionEvent OnMissionCompleted;
+
+private:
+	void BeginObjective(int32 Index);
+	void CompleteObjective();
+	void FinishMission();
+	void PlayThen(FName Scene, TFunction<void()> Then);
+	void HandleDialogueFinished(FName Scene);
+	void HandlePostLoadMap(UWorld* World);
+	void RefreshHud();
+	UDPMissionHudWidget* EnsureHud();
+	void AutoPlayTick();
+	void StartCutscene(const FDPObjective& Objective);
+	void StartCutsceneDialogue();
+	void OnCutsceneSequenceDone();
+	void MaybeEndCutscene();
+	void EndCutscene();
+	void TeleportPlayerToTag(FName Tag);
+	bool IsInMap(FName MapName) const;
+	/** Makes the friends in StoryFollowers walk with the player in the current map (spawning them if needed). */
+	void ApplyFollowers();
+	TSet<EDPCompanion> StoryFollowers;
+	FTimerHandle FollowerTimer;
+	bool bCutsceneActive = false;
+	bool bCutsceneSeqDone = false;
+	bool bCutsceneDialogueDone = false;
+	bool bCutsceneEnding = false;
+	FName CutsceneDialogueScene;
+	FName CutsceneTeleportTag;
+	TWeakObjectPtr<class ALevelSequenceActor> CutsceneActor;
+	FTimerHandle CutsceneTimer;
+	FTimerHandle CutsceneDialogueTimer;
+	bool bAutoPlay = false;
+	FTimerHandle AutoPlayTimer;
+	int32 AutoPlayStuckTicks = 0;
+	int32 AutoPlayLastObjective = INDEX_NONE;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDPMissionData> ActiveMission;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDPMissionHudWidget> Hud;
+
+	int32 ObjectiveIndex = INDEX_NONE;
+	int32 ObjectiveProgress = 0;
+	bool bObjectiveDone = false;
+	FText Prompt;
+	TFunction<void()> AfterDialogue;
+	FName AfterDialogueScene;
+	FTimerHandle WaitTimer;
+	FTimerHandle HudClearTimer;
+	FDelegateHandle PostLoadHandle;
+};

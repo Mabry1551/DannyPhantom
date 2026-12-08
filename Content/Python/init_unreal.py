@@ -64,7 +64,7 @@ def _run(path):
         scope = {"__name__": "__main__", "__file__": running, "unreal": unreal}
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
             exec(compile(code, name, "exec"), scope)
-    except Exception:
+    except BaseException:
         ok = False
         buf.write("\n" + traceback.format_exc())
     status = "OK" if ok else "ERROR"

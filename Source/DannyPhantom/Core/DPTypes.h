@@ -1,0 +1,123 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DPTypes.generated.h"
+
+/** Every power Danny can have. Base powers are upgraded at Fenton Works; zone powers at their zone's station. */
+UENUM(BlueprintType)
+enum class EDPPower : uint8
+{
+	None,
+	GoingGhost,
+	Flight,
+	FingerZap,
+	Intangibility,
+	Invisibility,
+	Thermos,
+	EctoBall,
+	EctoShield,
+	EctoBeam,
+	EctoTeleport,
+	IceBeam,
+	IceSpikes,
+	GhostlyWail
+};
+
+UENUM(BlueprintType)
+enum class EDPCompanion : uint8
+{
+	None,
+	Sam,
+	Tucker,
+	Jazz
+};
+
+/** The five zones of the open world, in liberation order. */
+UENUM(BlueprintType)
+enum class EDPZone : uint8
+{
+	SchoolArea,
+	NastyBurgerArea,
+	Subdivision,
+	SamsHouseArea,
+	Beach
+};
+
+UENUM(BlueprintType)
+enum class EDPZoneState : uint8
+{
+	/** Not open to the player yet. */
+	Locked,
+	/** Ghosts patrol and respawn. */
+	Infested,
+	/** The story has unlocked this zone's liberation mission; ghosts still respawn. */
+	LiberationAvailable,
+	/** Cleared for good: no ghosts, upgrade station active. */
+	Peaceful
+};
+
+UENUM(BlueprintType)
+enum class EDPModifier : uint8
+{
+	BigHeads,
+	PlayAsEvilDanny,
+	PlayAsPlasmius,
+	TinyDanny,
+	LowGravity,
+	FentonToast,
+	EmberRadio,
+	DiscoGhosts,
+	InfinitePower
+};
+
+/** Everything about the player's progress that is saved with the game. */
+USTRUCT(BlueprintType)
+struct FDPProgressData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	TSet<EDPPower> UnlockedPowers;
+
+	/** Upgrade level per unlocked power. A power starts at level 1 when unlocked. */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	TMap<EDPPower, int32> PowerLevels;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	TSet<EDPCompanion> UnlockedCompanions;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	EDPCompanion ActiveCompanion = EDPCompanion::None;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	TMap<EDPZone, EDPZoneState> ZoneStates;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	TSet<FName> CompletedMissions;
+
+	/** Free-form story flags, e.g. "GameComplete", "JazzKnows". */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	TSet<FName> StoryFlags;
+
+	/** IDs of homework pages already picked up (each page can be picked up once). */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	TSet<FName> CollectedHomework;
+
+	/** Homework pages not yet spent at Mr. Lancer's shop. */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	int32 HomeworkBalance = 0;
+
+	/** IDs of hidden upgrade-point spots already found (each can be found once). */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	TSet<FName> CollectedUpgradePoints;
+
+	/** Upgrade points not yet spent at an upgrade station. */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	int32 UpgradePoints = 0;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	TSet<EDPModifier> OwnedModifiers;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	TSet<EDPModifier> EnabledModifiers;
+};
