@@ -11,3 +11,4 @@ Build/
 *.opensdf
 *.sdf
 .claude/
+*.slnx
