@@ -7,6 +7,10 @@
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
+#include "TimerManager.h"
+#include "Engine/GameInstance.h"
 
 void UDPProgressSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -19,6 +23,40 @@ void UDPProgressSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		LoadProgress();
 	}
+	GetGameInstance()->GetTimerManager().SetTimer(SaveWatchTimer, FTimerDelegate::CreateUObject(this, &UDPProgressSubsystem::WatchSaveSlots), 1.0f, true);
+}
+
+void UDPProgressSubsystem::Deinitialize()
+{
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		GI->GetTimerManager().ClearTimer(SaveWatchTimer);
+	}
+	Super::Deinitialize();
+}
+
+void UDPProgressSubsystem::WatchSaveSlots()
+{
+	const FString Dir = FPaths::ProjectSavedDir() / TEXT("SaveGames");
+	TArray<FString> Files;
+	IFileManager::Get().FindFiles(Files, *(Dir / TEXT("*.sav")), true, false);
+	for (const FString& File : Files)
+	{
+		const FString Slot = FPaths::GetBaseFilename(File);
+		if (Slot.StartsWith(TEXT("DP_")))
+		{
+			continue;          // our own files
+		}
+		const FDateTime Stamp = IFileManager::Get().GetTimeStamp(*(Dir / File));
+		const FDateTime* Known = SlotTimes.Find(Slot);
+		if (bSlotTimesKnown && (!Known || *Known != Stamp))
+		{
+			SaveProgress(StorySlotFor(Slot));
+			UE_LOG(LogDannyPhantom, Log, TEXT("Save slot %s was written; story progress saved beside it"), *Slot);
+		}
+		SlotTimes.Add(Slot, Stamp);
+	}
+	bSlotTimesKnown = true;
 }
 
 UDPProgressSubsystem* UDPProgressSubsystem::Get(const UObject* WorldContextObject)
@@ -37,7 +75,7 @@ bool UDPProgressSubsystem::IsPowerUnlocked(EDPPower Power) const
 
 bool UDPProgressSubsystem::CanUsePower(EDPPower Power) const
 {
-	return !bPowersSuppressed && IsPowerUnlocked(Power);
+	return bScriptedOverride || (!bPowersSuppressed && IsPowerUnlocked(Power) && !IsPowerCoolingDown(Power));
 }
 
 void UDPProgressSubsystem::UnlockPower(EDPPower Power)
@@ -478,4 +516,15 @@ namespace DPCheats
 				}
 			}
 		}));
+}
+
+void UDPProgressSubsystem::StartPowerCooldown(EDPPower Power, float Seconds)
+{
+	CooldownUntil.Add(Power, FPlatformTime::Seconds() + Seconds);
+}
+
+bool UDPProgressSubsystem::IsPowerCoolingDown(EDPPower Power) const
+{
+	const double* Until = CooldownUntil.Find(Power);
+	return Until && FPlatformTime::Seconds() < *Until;
 }

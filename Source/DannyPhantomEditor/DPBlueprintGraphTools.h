@@ -80,4 +80,34 @@ public:
 	/** Compiles the Blueprint; returns false if it has errors. */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
 	static bool CompileBlueprint(UBlueprint* Blueprint);
+
+	/**
+	 * Points an existing function-call node at a different function, keeping its execution wires.
+	 * Its old inputs are cleared first. Compiles afterwards. False if the node or function is not found.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static bool ReplaceFunctionCall(UBlueprint* Blueprint, const FString& GraphName, const FString& NodeName, UClass* FunctionOwner, FName FunctionName);
+
+	/**
+	 * Like Replace Function Call, but whatever was wired into the old node's Target pin is wired into the new
+	 * function's input named TargetParam (so "Widget -> Set Visibility" can become "Show Widget If Valid (Widget)").
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static bool ReplaceFunctionCallKeepTarget(UBlueprint* Blueprint, const FString& GraphName, const FString& NodeName, UClass* FunctionOwner, FName FunctionName, FName TargetParam);
+
+	/** Every text block in a widget Blueprint's designer, one "name|text" line each. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static TArray<FString> GetDesignerTexts(UBlueprint* WidgetBlueprint);
+
+	/** Every widget in a Widget Blueprint's designer, as "Name (Class)". */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static TArray<FString> GetDesignerWidgetNames(UBlueprint* WidgetBlueprint);
+
+	/**
+	 * Adds a call to a static function straight after an event (e.g. "Construct") in a Blueprint's graph, before
+	 * whatever the event already did. If SelfPinName is given, the Blueprint itself is passed into that input.
+	 * Does nothing if the event already calls that function first. Compiles afterwards.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static bool InsertCallAfterEvent(UBlueprint* Blueprint, const FString& GraphName, FName EventName, UClass* FunctionOwner, FName FunctionName, FName SelfPinName);
 };

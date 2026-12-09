@@ -25,6 +25,18 @@ class DANNYPHANTOM_API UDPProgressSubsystem : public UGameInstanceSubsystem
 
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	/** Name of the story-progress save that goes with one of the player's save slots. */
+	static FString StorySlotFor(const FString& PlayerSlot) { return TEXT("DP_Story_") + PlayerSlot; }
+
+	/** The power cannot be used for this many seconds (e.g. a broken shield). */
+	void StartPowerCooldown(EDPPower Power, float Seconds);
+	bool IsPowerCoolingDown(EDPPower Power) const;
+
+	void SetCheckpoint(const FSoftObjectPath& Mission, int32 Objective) { Progress.CheckpointMission = Mission; Progress.CheckpointObjective = Objective; }
+	FSoftObjectPath GetCheckpointMission() const { return Progress.CheckpointMission; }
+	int32 GetCheckpointObjective() const { return Progress.CheckpointObjective; }
 
 	/** Convenience accessor for C++. */
 	static UDPProgressSubsystem* Get(const UObject* WorldContextObject);
@@ -65,6 +77,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Powers")
 	bool ArePowersSuppressed() const { return bPowersSuppressed; }
+
+	/** While on, every power check passes. The mission system switches it on for the moment it triggers one of Danny's powers itself (e.g. a scripted transformation before the player has unlocked going ghost). */
+	void SetScriptedOverride(bool bOn) { bScriptedOverride = bOn; }
 
 	/** Powers upgraded at the Fenton Works station. */
 	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Powers")
@@ -217,6 +232,15 @@ private:
 	FDPProgressData Progress;
 
 	bool bPowersSuppressed = false;
+	bool bScriptedOverride = false;
 
 	static constexpr int32 MaxPowerLevel = 3;
+
+private:
+	/** Whenever one of the player's save slots is written, the story progress is saved beside it. */
+	void WatchSaveSlots();
+	FTimerHandle SaveWatchTimer;
+	TMap<FString, FDateTime> SlotTimes;
+	bool bSlotTimesKnown = false;
+	TMap<EDPPower, double> CooldownUntil;
 };

@@ -76,6 +76,40 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Story NPC|Follow")
 	bool IsFollowingPlayer() const { return bFollowing; }
 
+	/** Tag of the actor this character walks to when told to leave (e.g. a point at the front door). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story NPC|Leave")
+	FName LeaveToTag;
+
+	/** Once this story flag is set the character stays gone, including after the level is loaded again. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story NPC|Leave")
+	FName GoneAfterStoryFlag;
+
+	/** Walks to the Leave To Tag actor (finding a path through the house) and disappears there. */
+	UFUNCTION(BlueprintCallable, Category = "Story NPC|Leave")
+	void Leave();
+
+	/** Runs to the actor with this tag and disappears there until the level is loaded again (used when they see a ghost). */
+	UFUNCTION(BlueprintCallable, Category = "Story NPC|Leave")
+	void RunAway(FName DoorTag);
+
+	/** Runs to the actor tagged Leave To Tag (for relays, which call functions with no inputs). */
+	UFUNCTION(BlueprintCallable, Category = "Story NPC")
+	void RunToLeaveTag() { RunAway(LeaveToTag); }
+
+	/** A sound that plays from this character while they are there (e.g. the music Jazz is listening to). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story NPC")
+	TObjectPtr<class USoundBase> AmbientSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story NPC")
+	float AmbientSoundDistance = 1400.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> AmbientAudio;
+
+	/** After walking or running to Leave To Tag they stay there instead of disappearing. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story NPC")
+	bool bStayWhereTheyGo = false;
+
 	/** Spawned by the mission to follow Danny in a map that has no placed copy of this friend. */
 	bool bSpawnedFollower = false;
 
@@ -92,7 +126,15 @@ private:
 
 	void PlayLoop(UAnimationAsset* Anim);
 
+	void TickLeave(float DeltaSeconds);
+	void BeGone();
+	bool bLeaving = false;
+	bool bRunning = false;
+	bool bGone = false;
+	FVector LeaveGoal = FVector::ZeroVector;
+	float LeaveTime = 0.f;
 	bool bFollowing = false;
+	bool bWalkingToPlayer = false;
 	bool bNavFailed = false;
 	float FollowSide = 0.f;
 	float RepathTimer = 0.f;
@@ -123,6 +165,30 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wave")
 	TObjectPtr<UBoxComponent> Area;
+
+	/** For ghosts inside a building: they float, circle Danny and shoot instead of chasing on foot. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave")
+	bool bIndoorFlight = false;
+
+	/** For ghosts out in the open: they fly in close, shoot often, run when weak and fade away if left alone. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave")
+	bool bOutdoorSkirmish = false;
+
+	/** Flying ghosts from this wave stay within this distance of the wave actor (0 = go anywhere). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave")
+	float LeashRadius = 0.f;
+
+	/** A named ghost rather than a small one: tagged "Boss" (the thermos only takes it when it is nearly beaten) and it never runs away. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave|Boss")
+	bool bBoss = false;
+
+	/** Health of each ghost from this wave, as a multiple of what its Blueprint gives it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave|Boss", meta = (ClampMin = "0.1"))
+	float HealthScale = 1.f;
+
+	/** Size of each ghost from this wave. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave|Boss", meta = (ClampMin = "0.2"))
+	float GhostScale = 1.f;
 
 	UFUNCTION(BlueprintCallable, Category = "Wave")
 	void SpawnWave();
@@ -193,6 +259,73 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interact")
 	TObjectPtr<UDPInteractableComponent> Interactable;
+
+	/** Optional object to show at this spot (e.g. the Fenton Thermos on a shelf). Leave its mesh empty for an invisible spot. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interact")
+	TObjectPtr<class UStaticMeshComponent> Prop;
+
+	/** The spot (and its object) only exists while one of these missions is active (empty = always). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interact")
+	TArray<FName> OnlyDuringMissions;
+
+	/** The object disappears once the player has used the spot (they picked it up). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interact")
+	bool bHidePropWhenUsed = true;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	UFUNCTION()
+	void RefreshVisibility(UDPMissionData* Mission = nullptr);
+
+	UFUNCTION()
+	void HandleUsed(AActor* Interactor);
+
+	bool bUsed = false;
+};
+
+/**
+ * Makes the listed characters run out of the house when they see Danny in his ghost form. They stay away until
+ * the level is loaded again (Danny comes back in), and they only run if they can actually see him.
+ * Works on story characters and on ordinary character Blueprints such as BP_Jazz.
+ */
+UCLASS()
+class DANNYPHANTOM_API ADPGhostFormWatcher : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ADPGhostFormWatcher();
+
+	/** The people who are scared of the ghost boy. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Watcher")
+	TArray<TObjectPtr<AActor>> Targets;
+
+	/** Tag of the actor they run to (the front door). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Watcher")
+	FName DoorTag;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Watcher", meta = (ClampMin = "100"))
+	float SightDistance = 1500.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Watcher", meta = (ClampMin = "100"))
+	float RunSpeed = 520.f;
+
+	/** Once this story flag is set nobody runs any more (for later in the story, when the family knows). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Watcher")
+	FName StopAfterStoryFlag;
+
+	virtual void Tick(float DeltaSeconds) override;
+
+private:
+	struct FRunner
+	{
+		TWeakObjectPtr<ACharacter> Who;
+		float Time = 0.f;
+	};
+	TArray<FRunner> Runners;
+	TSet<TWeakObjectPtr<AActor>> Started;
 };
 
 /**
@@ -218,11 +351,63 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Relay")
 	FName FunctionName;
 
+	/**
+	 * Components on the targets to set off, by name: an Actor Sequence plays (e.g. OpenDoor), a sound plays,
+	 * anything else is made visible (e.g. NS_Portal).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Relay")
+	TArray<FName> TriggerComponents;
+
+	/**
+	 * Until the flag is set, the Trigger Components are hidden and (for meshes) walk-through.
+	 * Use for parts of a building that only appear later in the story.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Relay")
+	bool bHideUntilFlag = false;
+
+	/** Seconds to wait after the flag is set. Skipped if the flag was already set when the level loaded. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Relay", meta = (ClampMin = "0"))
+	float Delay = 0.f;
+
 protected:
 	virtual void BeginPlay() override;
 
 private:
 	void Check();
+	void Fire();
 
 	FTimerHandle CheckTimer;
+	bool bCheckedOnce = false;
+};
+
+/**
+ * Watches an enemy that is already placed in the level (e.g. a boss Blueprint) and tells the mission when it is
+ * beaten or captured, the same way a ghost wave does. Can also mark it as a boss for the thermos.
+ */
+UCLASS()
+class DANNYPHANTOM_API ADPDefeatWatcher : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ADPDefeatWatcher();
+
+	/** The placed enemy to watch. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Watcher")
+	TObjectPtr<AActor> Target;
+
+	/** Reported as a "defeat ghosts" event with this tag when the target is gone. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Watcher")
+	FName ReportTag;
+
+	/** Tags the target "Boss": the thermos only takes it when it is nearly beaten. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Watcher")
+	bool bBoss = true;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	UFUNCTION()
+	void HandleTargetDestroyed(AActor* DestroyedActor);
 };

@@ -9,6 +9,8 @@
 #include "Missions/DPInteractableComponent.h"
 #include "Missions/DPMissionSubsystem.h"
 #include "TimerManager.h"
+#include "Core/DPThermosSubsystem.h"
+#include "Core/DPInputDeviceSubsystem.h"
 
 UDPPlayerInteractComponent::UDPPlayerInteractComponent()
 {
@@ -29,6 +31,7 @@ void UDPPlayerInteractComponent::EndPlay(const EEndPlayReason::Type EndPlayReaso
 	{
 		World->GetTimerManager().ClearTimer(BindTimer);
 		World->GetTimerManager().ClearTimer(PromptTimer);
+		World->GetTimerManager().ClearTimer(HoldTimer);
 	}
 	if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
 	{
@@ -45,6 +48,8 @@ void UDPPlayerInteractComponent::TryBindInput()
 	if (Input && Action)
 	{
 		Input->BindAction(Action, ETriggerEvent::Started, this, &UDPPlayerInteractComponent::TryInteract);
+		Input->BindAction(Action, ETriggerEvent::Completed, this, &UDPPlayerInteractComponent::StopHold);
+		Input->BindAction(Action, ETriggerEvent::Canceled, this, &UDPPlayerInteractComponent::StopHold);
 		bBound = true;
 		GetWorld()->GetTimerManager().ClearTimer(BindTimer);
 	}
@@ -78,6 +83,7 @@ void UDPPlayerInteractComponent::UpdatePrompt()
 	{
 		return;
 	}
+	Missions->SetSkipKeyLabel(UDPInputDeviceSubsystem::GetInteractLabel(this));
 	if (Missions->IsCutscenePlaying())
 	{
 		Missions->SetInteractPrompt(FText::GetEmpty());
@@ -86,7 +92,20 @@ void UDPPlayerInteractComponent::UpdatePrompt()
 	const UGameInstance* GI = GetWorld()->GetGameInstance();
 	const bool bTalking = GI && GI->GetSubsystem<UDPDialogueSubsystem>()->IsPlaying();
 	const UDPInteractableComponent* Best = bTalking ? nullptr : FindBest();
-	Missions->SetInteractPrompt(Best ? FText::Format(NSLOCTEXT("DP", "Prompt", "Interact: {0}"), Best->PromptText) : FText::GetEmpty());
+	if (!Best && !bTalking)
+	{
+		const APawn* Pawn = Cast<APawn>(GetOwner());
+		const UDPThermosSubsystem* Thermos = UDPThermosSubsystem::Get(this);
+		if (Thermos && Thermos->CanEmpty(Pawn))
+		{
+			Missions->SetInteractPrompt(FText::Format(
+				Thermos->IsAtPortal(Pawn) ? NSLOCTEXT("DP", "EmptyPortal2", "Hold {2}: send the ghost back through the portal ({0}/{1})")
+				                          : NSLOCTEXT("DP", "EmptyHere2", "Thermos {0}/{1}  -  Hold {2}: empty it here (the ghost will get out!)"),
+				FText::AsNumber(Thermos->GetHeldCount()), FText::AsNumber(Thermos->Capacity), UDPInputDeviceSubsystem::GetInteractLabel(this)));
+			return;
+		}
+	}
+	Missions->SetInteractPrompt(Best ? FText::Format(NSLOCTEXT("DP", "Prompt2", "{1}: {0}"), Best->PromptText, UDPInputDeviceSubsystem::GetInteractLabel(this)) : FText::GetEmpty());
 }
 
 void UDPPlayerInteractComponent::TryInteract()
@@ -106,5 +125,29 @@ void UDPPlayerInteractComponent::TryInteract()
 	if (UDPInteractableComponent* Best = FindBest())
 	{
 		Best->Interact(GetOwner());
+		return;
+	}
+	const UDPThermosSubsystem* Thermos = UDPThermosSubsystem::Get(this);
+	if (Thermos && Thermos->CanEmpty(Cast<APawn>(GetOwner())))
+	{
+		GetWorld()->GetTimerManager().SetTimer(HoldTimer, this, &UDPPlayerInteractComponent::FinishHold, EmptyThermosHoldTime, false);
+	}
+}
+
+void UDPPlayerInteractComponent::StopHold()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(HoldTimer);
+	}
+}
+
+void UDPPlayerInteractComponent::FinishHold()
+{
+	UDPThermosSubsystem* Thermos = UDPThermosSubsystem::Get(this);
+	APawn* Pawn = Cast<APawn>(GetOwner());
+	if (Thermos && Thermos->CanEmpty(Pawn))
+	{
+		Thermos->Empty(Pawn);
 	}
 }

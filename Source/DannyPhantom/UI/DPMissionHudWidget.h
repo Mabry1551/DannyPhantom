@@ -5,6 +5,7 @@
 #include "DPMissionHudWidget.generated.h"
 
 class UTextBlock;
+class UBorder;
 class UVerticalBox;
 
 /**
@@ -19,6 +20,9 @@ class DANNYPHANTOM_API UDPMissionHudWidget : public UUserWidget
 public:
 	void SetObjective(const FText& Title, const FText& Objective);
 	void SetPrompt(const FText& Prompt);
+	void SetSkipKey(const FText& KeyLabel);
+	/** A game tip in a dark box at the top of the screen for a while. */
+	void ShowTip(const FText& Tip, float Seconds);
 	/** Cutscenes: hides the objective and marker, shows "Press E to skip". */
 	void SetCutsceneMode(bool bOn);
 
@@ -51,6 +55,13 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> SkipText;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> TipBox;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TipText;
+
+	float TipTime = 0.f;
 	TWeakObjectPtr<AActor> MarkerTarget;
 	float ResolveTimer = 0.f;
 	bool bCutsceneMode = false;

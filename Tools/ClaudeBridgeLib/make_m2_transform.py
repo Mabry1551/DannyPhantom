@@ -1,5 +1,6 @@
 """Builds /Game/Cinematics/Act1/LS_M2_Transform (blockout): Danny at the switch inside the portal, the portal seen
-from the lab while it switches on, a push in on the portal mouth, then Danny outside it with Sam and Tucker."""
+from the lab while it switches on and its doors open (the M2 Relay Doors actor opens them 4.5 s in), a push in on the
+portal mouth, then Danny outside it in his ghost form with Sam and Tucker."""
 import math, unreal
 eal = unreal.EditorAssetLibrary
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -65,6 +66,7 @@ def person(label, mesh, scale, keys, idle):
     b.set_display_name(label); ensure_spawn_track(b); transform_track(b, keys, scale=scale); anim(b, idle, 0.0, T_END); return b
 
 MY = -90.0   # character meshes face +Y
+PHANTOM_SCALE = 0.7212   # same mesh component as Fenton on the player, so the same scale
 SWITCH = (10658.0, -1973.0, -133.0); MOUTH = (10640.0, -1852.0, -150.0)
 # shot 1: inside the portal, Danny reaching for the switch
 p = (10880.0, -1790.0, -150.0); q = (10840.0, -1800.0, -150.0)
@@ -84,9 +86,14 @@ for cam, a, b in ((c1, T0, T1), (c2, T1, T2), (c3, T2, T3), (c4, T3, T_END)):
 
 inside = (10720.0, -1900.0, IN_Z + 7.0); face_sw = math.degrees(math.atan2(SWITCH[1] - inside[1], SWITCH[0] - inside[0])) + MY
 out = (10420.0, -1852.0, LAB_Z + 7.0)
-person("Danny", "/Game/Characters/danny/DannyFenton/DannyFenton1", 0.7212,
-       [(T0, *inside, face_sw, 0), (T3 - 1.0 / FPS, *inside, face_sw, 0), (T3, *out, 180 + MY, 0), (T_END, *out, 180 + MY, 0)],
+# Danny goes in as Fenton and comes out as Phantom: two copies, each parked far below the floor while the other is on screen
+AWAY = (10420.0, -1852.0, -6000.0)
+person("Danny (Fenton)", "/Game/Characters/danny/DannyFenton/DannyFenton1", 0.7212,
+       [(T0, *inside, face_sw, 0), (T3 - 1.0 / FPS, *inside, face_sw, 0), (T3, *AWAY, 180 + MY, 0), (T_END, *AWAY, 180 + MY, 0)],
        "/Game/Characters/danny/DannyFenton/Animations/Breathing_Idle")
+person("Danny (Phantom)", "/Game/Characters/danny/DannyPhantom/DannyPhantom", PHANTOM_SCALE,
+       [(T0, *AWAY, 180 + MY, 0), (T3 - 1.0 / FPS, *AWAY, 180 + MY, 0), (T3, *out, 180 + MY, 0), (T_END, *out, 180 + MY, 0)],
+       "/Game/Characters/danny/DannyPhantom/Animations/Idle")
 for label, mesh, idle, y, dz in (("Sam", "/Game/Characters/Sam/Basic/SamManson", "/Game/Characters/Sam/Basic/Animations/Neutral_Idle", -1730.0, 7.7),
                                  ("Tucker", "/Game/Characters/Tucker/TuckerFoley/TuckerFoley1", "/Game/Characters/Tucker/TuckerFoley/Animations/Idle", -1990.0, 9.3)):
     pos = (10300.0, y, LAB_Z + dz); f = math.degrees(math.atan2(MOUTH[1] - y, MOUTH[0] - 10300.0)) + MY

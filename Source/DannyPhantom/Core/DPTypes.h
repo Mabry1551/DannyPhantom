@@ -95,6 +95,13 @@ struct FDPProgressData
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
 	TSet<FName> CompletedMissions;
 
+	/** The mission that was under way at the last quicksave, and the step it was on (-1 = none). */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	FSoftObjectPath CheckpointMission;
+
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	int32 CheckpointObjective = -1;
+
 	/** Free-form story flags, e.g. "GameComplete", "JazzKnows". */
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
 	TSet<FName> StoryFlags;

@@ -1,4 +1,6 @@
 #include "World/DPPickupBase.h"
+#include "Missions/DPMissionSubsystem.h"
+#include "TimerManager.h"
 
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -38,7 +40,15 @@ void ADPPickupBase::BeginPlay()
 	Super::BeginPlay();
 	if (IsAlreadyCollected(GetResolvedId()))
 	{
-		Destroy();
+		if (ReportObjectiveTag.IsNone())
+		{
+			Destroy();
+			return;
+		}
+		// already taken in this save: stay out of sight and tick the mission step off when it comes up
+		SetActorHiddenInGame(true);
+		SetActorEnableCollision(false);
+		GetWorldTimerManager().SetTimer(ReportTimer, this, &ADPPickupBase::ReportIfWanted, 1.0f, true);
 		return;
 	}
 	Trigger->OnComponentBeginOverlap.AddDynamic(this, &ADPPickupBase::HandleOverlap);
@@ -55,6 +65,20 @@ void ADPPickupBase::HandleOverlap(UPrimitiveComponent*, AActor* OtherActor, UPri
 	if (Collect(GetResolvedId(), NewBalance))
 	{
 		OnCollected(NewBalance);
+		if (UDPMissionSubsystem* Missions = ReportObjectiveTag.IsNone() ? nullptr : UDPMissionSubsystem::Get(this))
+		{
+			Missions->ReportObjectiveEvent(EDPObjectiveType::Custom, ReportObjectiveTag, 1);
+		}
 		Destroy();
+	}
+}
+
+void ADPPickupBase::ReportIfWanted()
+{
+	UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this);
+	if (Missions && Missions->IsCurrentObjective(EDPObjectiveType::Custom, ReportObjectiveTag))
+	{
+		Missions->ReportObjectiveEvent(EDPObjectiveType::Custom, ReportObjectiveTag, 1);
+		GetWorldTimerManager().ClearTimer(ReportTimer);
 	}
 }

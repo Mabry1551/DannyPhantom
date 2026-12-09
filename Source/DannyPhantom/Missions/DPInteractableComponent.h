@@ -13,6 +13,8 @@ class DANNYPHANTOM_API UDPInteractableComponent : public UActorComponent
 	GENERATED_BODY()
 
 public:
+	UDPInteractableComponent();
+
 	/** Reported to the mission as an Interact event with this tag. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interact")
 	FName InteractTag;

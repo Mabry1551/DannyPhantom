@@ -49,6 +49,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Missions")
 	UDPMissionData* GetActiveMission() const { return ActiveMission; }
 
+	/** Which step of the active mission is current (-1 if none). */
+	int32 GetCurrentObjectiveIndex() const { return ActiveMission ? ObjectiveIndex : -1; }
+
 	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Missions")
 	int32 GetObjectiveIndex() const { return ObjectiveIndex; }
 
@@ -77,6 +80,10 @@ public:
 	/** The actor the HUD marker points at for the current objective, or null. */
 	AActor* ResolveWaypointActor(UWorld* World) const;
 
+	/** A game tip in a box at the top of the screen; goes away on its own. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	void ShowTip(const FText& Tip, float Seconds = 12.f);
+
 	/** Interact prompt in the HUD (empty to hide). */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
 	void SetInteractPrompt(const FText& Prompt);
@@ -101,6 +108,40 @@ private:
 	void PlayThen(FName Scene, TFunction<void()> Then);
 	void HandleDialogueFinished(FName Scene);
 	void HandlePostLoadMap(UWorld* World);
+public:
+	/** Saves to the AutoSave slot (Danny's own AutoSave event) with the story progress and the current mission step. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	void QuickSave();
+
+	/** After the next map loads, carry on this mission from this step (used when a save is loaded). */
+	void SetPendingResume(const FSoftObjectPath& Mission, int32 Objective) { PendingResumeMission = Mission; PendingResumeObjective = Objective; }
+
+	/** After the next map loads, make sure the game (not a menu) has the controls. */
+	void RequestGameInputAfterLoad() { bGameInputAfterLoad = true; }
+
+	/** Name of the key that skips cutscenes, for the on-screen hint. */
+	void SetSkipKeyLabel(const FText& Label);
+private:
+	FText SkipKeyLabel;
+	void ResumePending();
+	void KeepFentonPower();
+	FSoftObjectPath PendingResumeMission;
+	int32 PendingResumeObjective = -1;
+	int32 ResumeIndex = -1;
+	bool bResuming = false;
+	FTimerHandle ResumeTimer;
+	FTimerHandle QuickSaveTimer;
+	FTimerHandle FentonPowerTimer;
+	double FentonPowerFloor = -1.0;
+	bool bFentonControlsDone = false;
+	bool bGameInputAfterLoad = false;
+	int32 GameInputRuns = 0;
+	FTimerHandle GameInputTimer;
+	void GiveGameInput();
+	/** Danny's own Blueprint reloads HasThermos / GhostPowersEngaged from his save on every map; put back what the story has given him. */
+	void SyncPlayerWithProgress();
+	FTimerHandle PlayerSyncTimer;
+	int32 PlayerSyncRuns = 0;
 	void RefreshHud();
 	UDPMissionHudWidget* EnsureHud();
 	void AutoPlayTick();
@@ -110,6 +151,11 @@ private:
 	void MaybeEndCutscene();
 	void EndCutscene();
 	void TeleportPlayerToTag(FName Tag);
+	/** Calls a function or custom event with no inputs on the player's character. */
+	void CallOnPlayer(FName FunctionName);
+	/** Completes the current objective once the player variable it is waiting for turns true. */
+	void CheckPlayerVariable();
+	FTimerHandle PlayerVariableTimer;
 	bool IsInMap(FName MapName) const;
 	/** Makes the friends in StoryFollowers walk with the player in the current map (spawning them if needed). */
 	void ApplyFollowers();
@@ -122,6 +168,8 @@ private:
 	FName CutsceneDialogueScene;
 	FName CutsceneTeleportTag;
 	TWeakObjectPtr<class ALevelSequenceActor> CutsceneActor;
+	/** Friends following Danny are hidden while a cutscene plays (the cutscene has its own copies of them). */
+	TArray<TWeakObjectPtr<AActor>> CutsceneHidden;
 	FTimerHandle CutsceneTimer;
 	FTimerHandle CutsceneDialogueTimer;
 	bool bAutoPlay = false;

@@ -2,6 +2,7 @@
 
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
@@ -104,6 +105,45 @@ void UDPMissionHudWidget::BuildTree()
 		S->SetAutoSize(true);
 	}
 	SkipText->SetVisibility(ESlateVisibility::Collapsed);
+
+	// game tip: a dark box at the top middle with a green heading
+	TipBox = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("TipBox"));
+	TipBox->SetBrushColor(FLinearColor(0.02f, 0.05f, 0.03f, 0.85f));
+	TipBox->SetPadding(FMargin(22.f, 14.f));
+	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(TipBox))
+	{
+		S->SetAnchors(FAnchors(0.5f, 0.f));
+		S->SetAlignment(FVector2D(0.5f, 0.f));
+		S->SetPosition(FVector2D(0.f, 110.f));
+		S->SetAutoSize(true);
+	}
+	UVerticalBox* TipLines = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TipLines"));
+	TipBox->SetContent(TipLines);
+	UTextBlock* TipHead = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TipHead"));
+	TipHead->SetFont(FCoreStyle::GetDefaultFontStyle("Bold", 16));
+	TipHead->SetColorAndOpacity(FSlateColor(FLinearColor(0.45f, 1.f, 0.45f)));
+	TipHead->SetText(NSLOCTEXT("DP", "TipHead", "GAME TIP"));
+	TipLines->AddChildToVerticalBox(TipHead);
+	TipText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("TipText"));
+	TipText->SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 17));
+	TipText->SetAutoWrapText(true);
+	TipText->SetWrapTextAt(620.f);
+	if (UVerticalBoxSlot* VS = TipLines->AddChildToVerticalBox(TipText))
+	{
+		VS->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
+	}
+	TipBox->SetVisibility(ESlateVisibility::Collapsed);
+}
+
+void UDPMissionHudWidget::ShowTip(const FText& Tip, float Seconds)
+{
+	TakeWidget();
+	if (TipBox && TipText)
+	{
+		TipText->SetText(Tip);
+		TipTime = FMath::Max(Seconds, 1.f);
+		TipBox->SetVisibility(bCutsceneMode ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
 }
 
 void UDPMissionHudWidget::SetObjective(const FText& Title, const FText& Objective)
@@ -111,6 +151,14 @@ void UDPMissionHudWidget::SetObjective(const FText& Title, const FText& Objectiv
 	TakeWidget();
 	if (TitleText) { TitleText->SetText(Title); }
 	if (ObjectiveText) { ObjectiveText->SetText(Objective); }
+}
+
+void UDPMissionHudWidget::SetSkipKey(const FText& KeyLabel)
+{
+	if (SkipText && !KeyLabel.IsEmpty())
+	{
+		SkipText->SetText(FText::Format(NSLOCTEXT("DP", "SkipCutscene2", "Press {0} to skip"), KeyLabel));
+	}
 }
 
 void UDPMissionHudWidget::SetPrompt(const FText& Prompt)
@@ -134,6 +182,15 @@ void UDPMissionHudWidget::SetCutsceneMode(bool bOn)
 void UDPMissionHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (TipBox && TipTime > 0.f)
+	{
+		TipBox->SetVisibility(bCutsceneMode ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		if (!bCutsceneMode)
+		{
+			TipTime -= InDeltaTime;     // the clock waits while a cutscene hides it
+			if (TipTime <= 0.f) { TipBox->SetVisibility(ESlateVisibility::Collapsed); }
+		}
+	}
 	UpdateMarker(InDeltaTime);
 }
 

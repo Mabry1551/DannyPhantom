@@ -1,10 +1,16 @@
 #include "Missions/DPMissionActors.h"
 
+#include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/DPPowerLibrary.h"
 #include "Core/DPProgressSubsystem.h"
 #include "Engine/World.h"
+#include "UObject/UnrealType.h"
+#include "DannyPhantom.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Missions/DPInteractableComponent.h"
@@ -19,6 +25,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "World/DPIndoorFlightComponent.h"
 
 namespace
 {
@@ -93,6 +100,14 @@ void ADPStoryNPC::BeginPlay()
 		}
 		RefreshVisibility();
 	}
+	if (!GoneAfterStoryFlag.IsNone())
+	{
+		const UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(this);
+		if (Progress && Progress->HasStoryFlag(GoneAfterStoryFlag))
+		{
+			BeGone();
+		}
+	}
 }
 
 void ADPStoryNPC::PlayLoop(UAnimationAsset* Anim)
@@ -155,6 +170,11 @@ void ADPStoryNPC::SetFollowPlayer(bool bFollow, float SideOffset)
 void ADPStoryNPC::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (bLeaving)
+	{
+		TickLeave(DeltaSeconds);
+		return;
+	}
 	if (!bFollowing)
 	{
 		return;
@@ -166,52 +186,206 @@ void ADPStoryNPC::Tick(float DeltaSeconds)
 	}
 	const FVector Me = GetActorLocation();
 	const FVector P = Player->GetActorLocation();
-	const FVector Goal = P - Player->GetActorForwardVector() * 170.f + Player->GetActorRightVector() * FollowSide;   // a step behind Danny
 	const float ToPlayer = FVector::Dist2D(Me, P);
 	AAIController* AI = Cast<AAIController>(GetController());
+	// They keep their distance and gather round him: the spot to stand is on a ring around Danny, on whichever side
+	// they are already on, shifted a little so two friends do not pick the same spot.
+	const float Ring = 300.f, StartMoving = 520.f;
+	FVector Away = FVector(Me.X - P.X, Me.Y - P.Y, 0.f).GetSafeNormal();
+	if (Away.IsNearlyZero()) { Away = -Player->GetActorForwardVector(); }
+	const FVector Side(-Away.Y, Away.X, 0.f);
+	const FVector Goal = P + Away * Ring + Side * FMath::Clamp(FollowSide, -1.f, 1.f) * 90.f;
 
-	if (ToPlayer > 3500.f)
+	const ACharacter* PlayerChar = Cast<ACharacter>(Player);
+	const UCharacterMovementComponent* PlayerMove = PlayerChar ? PlayerChar->GetCharacterMovement() : nullptr;
+	const bool bPlayerOnGround = !PlayerMove || PlayerMove->IsMovingOnGround();
+
+	if (ToPlayer > 3500.f && bPlayerOnGround)
 	{
-		// fell far behind (or the player flew off): catch up behind them
-		TeleportTo(FVector(Goal.X, Goal.Y, P.Z), Player->GetActorRotation(), false, true);
+		// fell far behind: catch up, on the ground beside him (never while he is in the air, or they would fall)
+		FVector Spot = P - Player->GetActorForwardVector() * Ring + Player->GetActorRightVector() * FollowSide;
+		FHitResult Ground;
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(DPFollower), false, this);
+		Query.AddIgnoredActor(Player);
+		if (GetWorld()->LineTraceSingleByChannel(Ground, Spot + FVector(0.f, 0.f, 300.f), Spot - FVector(0.f, 0.f, 2000.f), ECC_WorldStatic, Query))
+		{
+			Spot.Z = Ground.ImpactPoint.Z + GetSimpleCollisionHalfHeight() + 5.f;
+		}
+		else
+		{
+			Spot.Z = P.Z;
+		}
+		TeleportTo(Spot, Player->GetActorRotation(), false, true);
 		if (AI) { AI->StopMovement(); }
+		bWalkingToPlayer = false;
 	}
-	else if (FVector::Dist2D(Me, Goal) > 70.f)
+	else
 	{
-		// keep pace with Danny, and hurry when out of position
-		const float ToGoal = FVector::Dist2D(Me, Goal);
-		const float PlayerSpeed = Player->GetVelocity().Size2D();
-		GetCharacterMovement()->MaxWalkSpeed = ToGoal > 450.f ? 650.f : FMath::Clamp(PlayerSpeed * 1.15f + ToGoal * 0.6f, 200.f, 650.f);
-		RepathTimer -= DeltaSeconds;
-		if (AI && !bNavFailed && RepathTimer <= 0.f)
+		// start walking once he is well away, stop once back on the ring
+		if (ToPlayer > StartMoving) { bWalkingToPlayer = true; }
+		else if (ToPlayer < Ring + 40.f) { bWalkingToPlayer = false; }
+		if (bWalkingToPlayer)
 		{
-			RepathTimer = 0.3f;
-			RepathTimer = 0.15f;
-			bNavFailed = AI->MoveToLocation(Goal, 30.f, false, true, true, true) == EPathFollowingRequestResult::Failed;
-		}
-		if (bNavFailed)
-		{
-			AddMovementInput((Goal - Me).GetSafeNormal2D());
+			const float ToGoal = FVector::Dist2D(Me, Goal);
+			const float PlayerSpeed = Player->GetVelocity().Size2D();
+			// on foot they keep a calmer pace; while he flies they may run flat out to keep up
+			const float Top = bPlayerOnGround ? 480.f : 650.f;
+			GetCharacterMovement()->MaxWalkSpeed = ToGoal > 900.f ? Top : FMath::Clamp(PlayerSpeed * (bPlayerOnGround ? 0.95f : 1.05f) + ToGoal * (bPlayerOnGround ? 0.25f : 0.35f), 180.f, Top);
 			RepathTimer -= DeltaSeconds;
-			if (RepathTimer < -2.f) { bNavFailed = false; RepathTimer = 0.f; }   // try the navmesh again now and then
+			if (AI && !bNavFailed && RepathTimer <= 0.f)
+			{
+				RepathTimer = 0.25f;
+				bNavFailed = AI->MoveToLocation(Goal, 40.f, false, true, true, true) == EPathFollowingRequestResult::Failed;
+			}
+			if (bNavFailed)
+			{
+				AddMovementInput((Goal - Me).GetSafeNormal2D());
+				RepathTimer -= DeltaSeconds;
+				if (RepathTimer < -2.f) { bNavFailed = false; RepathTimer = 0.f; }   // try the navmesh again now and then
+			}
 		}
-	}
-	else if (AI)
-	{
-		AI->StopMovement();
+		else
+		{
+			if (AI) { AI->StopMovement(); }
+			// standing with him: turn to face him
+			if (GetVelocity().Size2D() < 15.f && ToPlayer > 60.f)
+			{
+				const FRotator Face(0.f, (P - Me).Rotation().Yaw, 0.f);
+				SetActorRotation(FMath::RInterpTo(GetActorRotation(), Face, DeltaSeconds, 4.f));
+			}
+		}
 	}
 
 	const float Speed = GetVelocity().Size2D();
 	PlayLoop(Speed > 420.f && RunAnimation ? RunAnimation.Get() : (Speed > 25.f && WalkAnimation ? WalkAnimation.Get() : IdleAnimation.Get()));
 }
 
+void ADPStoryNPC::Leave()
+{
+	if (bLeaving || bGone || IsHidden())
+	{
+		return;
+	}
+	AActor* Door = nullptr;
+	if (!LeaveToTag.IsNone())
+	{
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		{
+			if (It->ActorHasTag(LeaveToTag))
+			{
+				Door = *It;
+				break;
+			}
+		}
+	}
+	if (!Door)
+	{
+		BeGone();
+		return;
+	}
+	LeaveGoal = Door->GetActorLocation();
+	LeaveTime = 0.f;
+	bFollowing = false;
+	bLeaving = true;
+	bNavFailed = false;
+	RepathTimer = 0.f;
+	if (!GetController())
+	{
+		SpawnDefaultController();
+	}
+	Interactable->Deactivate();
+	GetCharacterMovement()->MaxWalkSpeed = 180.f;
+	SetActorTickEnabled(true);
+}
+
+void ADPStoryNPC::RunAway(FName DoorTag)
+{
+	if (bLeaving || bGone || IsHidden())
+	{
+		return;
+	}
+	LeaveToTag = DoorTag;
+	Leave();
+	if (bLeaving)
+	{
+		bRunning = true;
+		GetCharacterMovement()->MaxWalkSpeed = 520.f;
+	}
+}
+
+void ADPStoryNPC::TickLeave(float DeltaSeconds)
+{
+	LeaveTime += DeltaSeconds;
+	const FVector Me = GetActorLocation();
+	if (FVector::Dist2D(Me, LeaveGoal) < 90.f || LeaveTime > 30.f)
+	{
+		if (bStayWhereTheyGo)
+		{
+			if (LeaveTime > 30.f) { SetActorLocation(FVector(LeaveGoal.X, LeaveGoal.Y, Me.Z)); }
+			bLeaving = false;
+			bRunning = false;
+			if (AAIController* StopAI = Cast<AAIController>(GetController())) { StopAI->StopMovement(); }
+			PlayLoop(IdleAnimation.Get());
+			return;
+		}
+		BeGone();
+		return;
+	}
+	AAIController* AI = Cast<AAIController>(GetController());
+	RepathTimer -= DeltaSeconds;
+	if (AI && !bNavFailed && RepathTimer <= 0.f)
+	{
+		RepathTimer = 0.5f;
+		bNavFailed = AI->MoveToLocation(LeaveGoal, 40.f, false, true, true, true) == EPathFollowingRequestResult::Failed;
+	}
+	if (bNavFailed)
+	{
+		// no path found: walk straight at the door instead
+		AddMovementInput((LeaveGoal - Me).GetSafeNormal2D());
+	}
+	const float Speed = GetVelocity().Size2D();
+	UAnimationAsset* Moving = bRunning && RunAnimation ? RunAnimation.Get() : WalkAnimation.Get();
+	PlayLoop(Speed > 25.f && Moving ? Moving : IdleAnimation.Get());
+}
+
+void ADPStoryNPC::BeGone()
+{
+	bLeaving = false;
+	bGone = true;
+	if (AAIController* AI = Cast<AAIController>(GetController()))
+	{
+		AI->StopMovement();
+	}
+	SetActorHiddenInGame(true);
+	SetActorEnableCollision(false);
+	SetActorTickEnabled(false);
+}
+
 void ADPStoryNPC::RefreshVisibility(UDPMissionData*)
 {
 	const UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this);
 	const UDPMissionData* Active = Missions ? Missions->GetActiveMission() : nullptr;
-	const bool bShow = Active && OnlyDuringMissions.Contains(Active->MissionId);
+	const bool bShow = !bGone && Active && OnlyDuringMissions.Contains(Active->MissionId);
 	SetActorHiddenInGame(!bShow);
 	SetActorEnableCollision(bShow);
+	if (AmbientSound)
+	{
+		if (!AmbientAudio)
+		{
+			AmbientAudio = NewObject<UAudioComponent>(this, TEXT("AmbientAudio"));
+			AmbientAudio->SetupAttachment(GetRootComponent());
+			AmbientAudio->bAutoActivate = false;
+			AmbientAudio->bOverrideAttenuation = true;
+			AmbientAudio->AttenuationOverrides.bAttenuate = true;
+			AmbientAudio->AttenuationOverrides.bSpatialize = false;
+			AmbientAudio->AttenuationOverrides.FalloffDistance = AmbientSoundDistance;
+			AmbientAudio->AttenuationOverrides.AttenuationShapeExtents = FVector(250.f, 0.f, 0.f);
+			AmbientAudio->SetSound(AmbientSound);
+			AmbientAudio->RegisterComponent();
+		}
+		if (bShow && !AmbientAudio->IsPlaying()) { AmbientAudio->Play(); }
+		else if (!bShow && AmbientAudio->IsPlaying()) { AmbientAudio->Stop(); }
+	}
 }
 
 // ---- Ghost wave ---------------------------------------------------------------------
@@ -266,12 +440,49 @@ void ADPGhostWave::SpawnWave()
 	{
 		const FVector Point = UKismetMathLibrary::RandomPointInBoundingBox(Area->GetComponentLocation(), Area->GetScaledBoxExtent());
 		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 		if (APawn* Ghost = World->SpawnActor<APawn>(GhostClass, Point, FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), Params))
 		{
 			if (!Ghost->GetController())
 			{
 				Ghost->SpawnDefaultController();
+			}
+			if (bIndoorFlight || bOutdoorSkirmish)
+			{
+				UDPIndoorFlightComponent* Flight = NewObject<UDPIndoorFlightComponent>(Ghost, TEXT("IndoorFlight"));
+				if (bOutdoorSkirmish)
+				{
+					Flight->UseOutdoorSettings();
+				}
+				Flight->LeashCentre = GetActorLocation();
+				Flight->LeashRadius = LeashRadius;
+				if (bBoss) { Flight->bFleeWhenWeak = false; }
+				Flight->RegisterComponent();
+			}
+			if (!FMath::IsNearlyEqual(GhostScale, 1.f))
+			{
+				Ghost->SetActorScale3D(FVector(GhostScale));
+			}
+			if (bBoss)
+			{
+				Ghost->Tags.AddUnique(TEXT("Boss"));
+			}
+			if (!FMath::IsNearlyEqual(HealthScale, 1.f))
+			{
+				// the ghost's own Blueprint sets its health as it begins play; raise it a moment later
+				TWeakObjectPtr<APawn> WeakGhost = Ghost;
+				const float Scale = HealthScale;
+				FTimerHandle Handle;
+				World->GetTimerManager().SetTimer(Handle, [WeakGhost, Scale]()
+				{
+					double Health = 0.0, After = 0.0, Unused = 0.0;
+					if (WeakGhost.IsValid() && UDPPowerLibrary::CallStat(WeakGhost.Get(), TEXT("Stat Check"), TEXT("NewEnumerator0"), 0.0, Health) && Health > 0.0)
+					{
+						UDPPowerLibrary::CallStat(WeakGhost.Get(), TEXT("Set Stat Value"), TEXT("NewEnumerator0"), Health * Scale, Unused);
+						UDPPowerLibrary::CallStat(WeakGhost.Get(), TEXT("Stat Check"), TEXT("NewEnumerator0"), 0.0, After);
+						UE_LOG(LogDannyPhantom, Log, TEXT("Wave ghost health %.0f -> %.0f (asked for x%.1f)"), Health, After, Scale);
+					}
+				}, 0.3f, false);
 			}
 			Ghost->OnDestroyed.AddDynamic(this, &ADPGhostWave::HandleGhostDestroyed);
 			Alive.Add(Ghost);
@@ -374,6 +585,149 @@ ADPInteractPoint::ADPInteractPoint()
 	RootComponent = Box;
 	Interactable = CreateDefaultSubobject<UDPInteractableComponent>(TEXT("Interactable"));
 	Interactable->bOnlyDuringObjective = true;
+	Prop = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Prop"));
+	Prop->SetupAttachment(Box);
+	Prop->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+void ADPInteractPoint::BeginPlay()
+{
+	Super::BeginPlay();
+	Interactable->OnInteracted.AddDynamic(this, &ADPInteractPoint::HandleUsed);
+	if (OnlyDuringMissions.Num() > 0)
+	{
+		if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
+		{
+			Missions->OnMissionStarted.AddDynamic(this, &ADPInteractPoint::RefreshVisibility);
+			Missions->OnMissionCompleted.AddDynamic(this, &ADPInteractPoint::RefreshVisibility);
+		}
+		RefreshVisibility();
+	}
+}
+
+void ADPInteractPoint::RefreshVisibility(UDPMissionData*)
+{
+	const UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this);
+	const UDPMissionData* Active = Missions ? Missions->GetActiveMission() : nullptr;
+	const bool bShow = OnlyDuringMissions.Num() == 0 || (Active && OnlyDuringMissions.Contains(Active->MissionId));
+	SetActorHiddenInGame(!bShow);     // a hidden spot cannot be used either
+	Prop->SetVisibility(bShow && !(bUsed && bHidePropWhenUsed), true);
+}
+
+void ADPInteractPoint::HandleUsed(AActor*)
+{
+	bUsed = true;
+	if (bHidePropWhenUsed)
+	{
+		Prop->SetVisibility(false, true);
+	}
+}
+
+// ---- ADPGhostFormWatcher -------------------------------------------------------------------------------------
+
+ADPGhostFormWatcher::ADPGhostFormWatcher()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickInterval = 0.2f;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+void ADPGhostFormWatcher::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	UWorld* World = GetWorld();
+	APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!World || !Player)
+	{
+		return;
+	}
+
+	// people already running: hide them when they reach the door (or after a while, if they got stuck)
+	AActor* Door = nullptr;
+	for (TActorIterator<AActor> It(World); It && !DoorTag.IsNone(); ++It)
+	{
+		if (It->ActorHasTag(DoorTag))
+		{
+			Door = *It;
+			break;
+		}
+	}
+	for (int32 i = Runners.Num() - 1; i >= 0; --i)
+	{
+		ACharacter* Who = Runners[i].Who.Get();
+		Runners[i].Time += DeltaSeconds;
+		if (!Who || !Door || FVector::Dist2D(Who->GetActorLocation(), Door->GetActorLocation()) < 110.f || Runners[i].Time > 25.f)
+		{
+			if (Who)
+			{
+				Who->SetActorHiddenInGame(true);
+				Who->SetActorEnableCollision(false);
+			}
+			Runners.RemoveAt(i);
+		}
+		else if (AAIController* AI = Cast<AAIController>(Who->GetController()))
+		{
+			AI->MoveToLocation(Door->GetActorLocation(), 40.f, false, true, true, true);
+		}
+	}
+
+	// is Danny in his ghost form? (his Blueprint's "GoneGhost?" variable)
+	const FBoolProperty* Ghost = FindFProperty<FBoolProperty>(Player->GetClass(), TEXT("GoneGhost?"));
+	if (!Ghost || !Ghost->GetPropertyValue_InContainer(Player) || Player->IsHidden())
+	{
+		return;
+	}
+	if (!StopAfterStoryFlag.IsNone())
+	{
+		const UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(this);
+		if (Progress && Progress->HasStoryFlag(StopAfterStoryFlag))
+		{
+			return;
+		}
+	}
+	if (const UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
+	{
+		if (Missions->IsCutscenePlaying())
+		{
+			return;
+		}
+	}
+	const FVector PlayerEyes = Player->GetActorLocation() + FVector(0.f, 0.f, 50.f);
+	for (AActor* Target : Targets)
+	{
+		if (!IsValid(Target) || Target->IsHidden() || Started.Contains(Target))
+		{
+			continue;
+		}
+		const FVector Eyes = Target->GetActorLocation() + FVector(0.f, 0.f, 50.f);
+		if (FVector::DistSquared(Eyes, PlayerEyes) > FMath::Square(SightDistance))
+		{
+			continue;
+		}
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(DPGhostSight), false, Target);
+		Params.AddIgnoredActor(Player);
+		if (World->LineTraceTestByChannel(Eyes, PlayerEyes, ECC_Visibility, Params))
+		{
+			continue;   // something is in the way: they have not seen him
+		}
+		Started.Add(Target);
+		UE_LOG(LogDannyPhantom, Log, TEXT("%s saw the ghost boy and is running away"), *Target->GetName());
+		if (ADPStoryNPC* NPC = Cast<ADPStoryNPC>(Target))
+		{
+			NPC->RunAway(DoorTag);
+		}
+		else if (ACharacter* Character = Cast<ACharacter>(Target))
+		{
+			if (!Character->GetController())
+			{
+				Character->SpawnDefaultController();
+			}
+			Character->GetCharacterMovement()->MaxWalkSpeed = RunSpeed;
+			FRunner Runner;
+			Runner.Who = Character;
+			Runners.Add(Runner);
+		}
+	}
 }
 
 // ---- ADPStoryFlagRelay ---------------------------------------------------------------------------------------
@@ -387,6 +741,28 @@ ADPStoryFlagRelay::ADPStoryFlagRelay()
 void ADPStoryFlagRelay::BeginPlay()
 {
 	Super::BeginPlay();
+	if (bHideUntilFlag)
+	{
+		for (AActor* Target : Targets)
+		{
+			if (!IsValid(Target))
+			{
+				continue;
+			}
+			for (UActorComponent* Component : Target->GetComponents())
+			{
+				USceneComponent* Scene = Cast<USceneComponent>(Component);
+				if (Scene && TriggerComponents.Contains(Scene->GetFName()))
+				{
+					Scene->SetVisibility(false, true);
+					if (UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Scene))
+					{
+						Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					}
+				}
+			}
+		}
+	}
 	GetWorldTimerManager().SetTimer(CheckTimer, this, &ADPStoryFlagRelay::Check, 0.25f, true, 0.5f);
 }
 
@@ -395,15 +771,89 @@ void ADPStoryFlagRelay::Check()
 	const UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(this);
 	if (!Progress || StoryFlag.IsNone() || !Progress->HasStoryFlag(StoryFlag))
 	{
+		bCheckedOnce = true;   // the flag was not set when the level loaded, so it is being set during play
 		return;
 	}
 	GetWorldTimerManager().ClearTimer(CheckTimer);
+	if (Delay > 0.f && bCheckedOnce)
+	{
+		GetWorldTimerManager().SetTimer(CheckTimer, this, &ADPStoryFlagRelay::Fire, Delay, false);
+	}
+	else
+	{
+		Fire();
+	}
+}
+
+void ADPStoryFlagRelay::Fire()
+{
 	for (AActor* Target : Targets)
 	{
-		if (IsValid(Target) && !FunctionName.IsNone())
+		if (!IsValid(Target))
+		{
+			continue;
+		}
+		if (!FunctionName.IsNone())
 		{
 			FOutputDeviceNull Ar;
 			Target->CallFunctionByNameWithArguments(*FunctionName.ToString(), Ar, nullptr, true);
 		}
+		for (UActorComponent* Component : Target->GetComponents())
+		{
+			if (!Component || !TriggerComponents.Contains(Component->GetFName()))
+			{
+				continue;
+			}
+			if (Component->FindFunction(TEXT("PlaySequence")))
+			{
+				FOutputDeviceNull Ar;
+				Component->CallFunctionByNameWithArguments(TEXT("PlaySequence"), Ar, nullptr, true);
+			}
+			else if (UAudioComponent* Audio = Cast<UAudioComponent>(Component))
+			{
+				Audio->Play();
+			}
+			else if (USceneComponent* Scene = Cast<USceneComponent>(Component))
+			{
+				Scene->SetVisibility(true, true);
+				if (UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Scene))
+				{
+					Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);   // a hidden building part was also made walk-through
+				}
+			}
+		}
+	}
+}
+
+// ---- ADPDefeatWatcher ----------------------------------------------------------------------------------------
+
+ADPDefeatWatcher::ADPDefeatWatcher()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+void ADPDefeatWatcher::BeginPlay()
+{
+	Super::BeginPlay();
+	if (Target)
+	{
+		if (bBoss) { Target->Tags.AddUnique(TEXT("Boss")); }
+		Target->OnDestroyed.AddDynamic(this, &ADPDefeatWatcher::HandleTargetDestroyed);
+	}
+}
+
+void ADPDefeatWatcher::HandleTargetDestroyed(AActor*)
+{
+	UWorld* World = GetWorld();
+	if (!World || World->bIsTearingDown)
+	{
+		return;       // the level is closing, nobody was beaten
+	}
+	if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
+	{
+		UE_LOG(LogDannyPhantom, Log, TEXT("Watched enemy is gone: reporting %s"), *ReportTag.ToString());
+		Missions->ReportObjectiveEvent(EDPObjectiveType::DefeatGhosts, ReportTag, 1);
+		Missions->ReportWaveCleared(ReportTag);
 	}
 }

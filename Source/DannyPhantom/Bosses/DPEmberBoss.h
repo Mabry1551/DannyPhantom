@@ -69,6 +69,64 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Fight", meta = (ClampMin = "0.3"))
 	float ExposedFireInterval = 1.4f;
 
+	/** Played (looping) from where she stands while she is on stage: performing, and through the fight. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Sound")
+	TObjectPtr<class USoundBase> PerformSound;
+
+	/** How far away the song can still be heard (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Sound")
+	float SongDistance = 7000.f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ember|Sound")
+	TObjectPtr<class UAudioComponent> Song;
+
+	/** Her shield is a pulse: when a shot reaches her and the pulse is ready, it bursts out this far (cm) and stops the shot. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Shield")
+	float ShieldPulseRadius = 1500.f;
+
+	/** Seconds after a pulse before she can pulse again. Shots in that gap get through. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Shield")
+	float ShieldPulseInterval = 3.5f;
+
+	/** How hard the pulse shoves Danny back if he is inside it. 0 = no shove. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Shield")
+	float ShieldPulsePush = 900.f;
+
+	/** What she says when Danny turns invisible during the fight. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Fight")
+	FName InvisibleDialogue = TEXT("Ember_Invisible");
+
+	/** Seconds Danny cannot turn invisible again after her pulse shows him. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Fight")
+	float InvisibleCooldown = 6.f;
+
+	/** For sound and extra effects when the blue pulse goes off. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Ember")
+	void OnDisruptPulse();
+
+	/** Her guitar strum: a wall of energy that rolls across the floor towards Danny. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Strum")
+	TSubclassOf<class ADPEnergyWave> WaveClass;
+
+	/** Seconds between strums while her shield is up. 0 = never. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Strum")
+	float ShieldedStrumInterval = 7.f;
+
+	/** Seconds between strums once the shield is down. 0 = never. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Strum")
+	float ExposedStrumInterval = 4.5f;
+
+	/** Waves per strum once the shield is down (they follow each other). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Strum", meta = (ClampMin = "1", ClampMax = "4"))
+	int32 ExposedWaves = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Animation")
+	TObjectPtr<UAnimationAsset> StrumAnimation;
+
+	/** For sound and extra effects in BP_EmberBoss. */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Ember")
+	void OnStrum();
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Animation")
 	TObjectPtr<UAnimationAsset> PerformAnimation;
 
@@ -83,6 +141,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Ember")
 	EDPEmberPhase GetPhase() const { return Phase; }
+
+	/** The thermos only takes her once she is worn down (the capture step). True if she was captured. */
+	bool TryThermosCapture(AActor* Catcher);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Ember")
 	void OnPhaseChanged(EDPEmberPhase NewPhase);
@@ -104,10 +165,35 @@ private:
 	void UpdatePhase();
 	void SetPhase(EDPEmberPhase NewPhase);
 	void Fire();
+	void Strum();
+	void WatchForInvisible();
+	void FirePulse();
+	void GrowPulse();
+	void StartPulse(const FLinearColor& Colour, float RadiusCm, bool bShowsDanny);
+	void ShieldOff();
+	void SendWave();
+	void BackToLoop();
 	void FacePlayer();
 
 	EDPEmberPhase Phase = EDPEmberPhase::Hidden;
 	int32 ShieldHitCount = 0;
 	int32 ExposedHitCount = 0;
 	FTimerHandle FireTimer;
+	FTimerHandle StrumTimer;
+	FTimerHandle StealthTimer;
+	FTimerHandle PulseTimer;
+	FTimerHandle PulseGrowTimer;
+	bool bPulsePending = false;
+	float PulseAge = 0.f;
+	float PulseTargetScale = 70.f;
+	bool bPulseShowsDanny = false;
+	double NextShieldPulse = 0.0;
+	FTimerHandle ShieldOffTimer;
+	UPROPERTY(Transient)
+	TObjectPtr<class UStaticMeshComponent> Pulse;
+	FTimerHandle WaveTimer;
+	FTimerHandle LoopTimer;
+	int32 WavesLeft = 0;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimationAsset> LoopAnimation;
 };

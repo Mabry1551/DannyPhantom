@@ -33,8 +33,44 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Target")
 	bool bOnlyDuringObjective = true;
 
+	/** A coloured light on the target while it can be hit, so the player can see what to shoot. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Target")
+	TObjectPtr<class UPointLightComponent> Glow;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Target|Glow")
+	bool bGlow = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Target|Glow")
+	FLinearColor GlowColour = FLinearColor(1.f, 0.05f, 0.03f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Target|Glow")
+	float GlowIntensity = 60000.f;
+
+	/** A looping sound that comes out of this target (e.g. Ember's song from a loudspeaker) until it is broken. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Target|Sound")
+	TObjectPtr<class USoundBase> LoopSound;
+
+	/** If not empty, the sound only plays while one of these missions is running. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Target|Sound")
+	TArray<FName> SoundMissions;
+
+	/** How far away it can still be heard (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Target|Sound")
+	float SoundDistance = 4500.f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Target|Sound")
+	TObjectPtr<class UAudioComponent> Audio;
+
 	UFUNCTION(BlueprintCallable, Category = "Target")
 	void ReceiveDPHit();
+
+protected:
+	virtual void BeginPlay() override;
+	void UpdateGlow();
+	FTimerHandle GlowTimer;
+	float GlowTime = 0.f;
+
+public:
 
 	UFUNCTION(BlueprintPure, Category = "Target")
 	bool IsBroken() const { return bBroken; }

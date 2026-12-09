@@ -32,9 +32,17 @@ protected:
 private:
 	void TryBindInput();
 	void UpdatePrompt();
+	void StopHold();
+	void FinishHold();
 	UDPInteractableComponent* FindBest() const;
 
 	FTimerHandle BindTimer;
 	FTimerHandle PromptTimer;
 	bool bBound = false;
+	FTimerHandle HoldTimer;
+
+public:
+	/** Seconds Interact must be held to empty the thermos. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interact")
+	float EmptyThermosHoldTime = 0.9f;
 };

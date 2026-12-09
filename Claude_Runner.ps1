@@ -19,7 +19,7 @@ New-Item -ItemType Directory -Force -Path $RunDir, $Inbox, (Join-Path $Root 'Sav
 $Host.UI.RawUI.WindowTitle = 'Danny Phantom - Claude runner (leave open)'
 
 $UE = $null
-foreach ($c in @('B:\UE_5.8', 'C:\Program Files\Epic Games\UE_5.8', 'D:\UE_5.8', 'D:\Epic Games\UE_5.8')) {
+foreach ($c in @('C:\Users\dakot\Epic Games\UE_5.8', 'B:\UE_5.8', 'C:\Program Files\Epic Games\UE_5.8', 'D:\UE_5.8', 'D:\Epic Games\UE_5.8')) {
     if (Test-Path (Join-Path $c 'Engine\Build\BatchFiles\Build.bat')) { $UE = $c; break }
 }
 if (-not $UE) {

@@ -7,6 +7,13 @@
 
 TArray<TWeakObjectPtr<UDPInteractableComponent>> UDPInteractableComponent::All;
 
+UDPInteractableComponent::UDPInteractableComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+	// CanInteract checks IsActive(), and a component is only active if it activates itself
+	bAutoActivate = true;
+}
+
 void UDPInteractableComponent::BeginPlay()
 {
 	Super::BeginPlay();

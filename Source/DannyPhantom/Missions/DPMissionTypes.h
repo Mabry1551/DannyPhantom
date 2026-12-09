@@ -58,6 +58,10 @@ struct FDPObjective
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
 	FName DialogueOnComplete;
 
+	/** A game tip shown in a box at the top of the screen when this objective is done (empty for none). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective", meta = (MultiLine = true))
+	FText TipOnComplete;
+
 	/** Powers unlocked when this objective is done (e.g. the transformation). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
 	TArray<EDPPower> UnlockPowers;
@@ -69,6 +73,17 @@ struct FDPObjective
 	/** Actor tag the HUD marker points at (e.g. a teleporter tagged WP_ToFentonWorks). If no actor in the current map has it, or it is empty, the marker points at the objective's own trigger (Reach Area) or character (Interact). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
 	FName WaypointTag;
+
+	/**
+	 * Custom objectives: done as soon as this true/false variable on Danny's character is true,
+	 * e.g. "GoneGhost?" for "Go ghost on purpose". Leave empty for objectives completed some other way.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective|Player")
+	FName CompleteWhenPlayerIs;
+
+	/** No HUD marker for this objective (the player has to look for it). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	bool bHideMarker = false;
 
 	/** Cutscene objectives: the Level Sequence to play. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective|Cutscene")
@@ -89,6 +104,14 @@ struct FDPObjective
 	/** When the objective ends, the player is moved to the actor with this tag (e.g. where the cutscene left Danny). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
 	FName TeleportPlayerTo;
+
+	/** Function or custom event (no inputs) called on Danny's character when the objective begins, e.g. SetFenton. Several can be listed with commas: "GoGhost,ResetGoghost" plays his full transformation. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective|Player")
+	FName CallOnPlayerOnStart;
+
+	/** Function or custom event (no inputs) called on Danny's character when the objective is done, e.g. SetPhantom after the transformation scene. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective|Player")
+	FName CallOnPlayerOnComplete;
 };
 
 /** One story mission: objectives in order, then rewards. Create in the editor as a Data Asset of this class. */

@@ -6,6 +6,6 @@ public class DannyPhantomEditor : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "BlueprintGraph", "Kismet", "DannyPhantom", "UMG", "UMGEditor", "SlateCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "BlueprintGraph", "Kismet", "DannyPhantom", "UMG", "UMGEditor", "SlateCore", "Landscape", "Niagara" });
 	}
 }

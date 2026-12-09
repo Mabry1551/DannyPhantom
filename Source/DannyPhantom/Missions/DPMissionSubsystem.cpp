@@ -1,4 +1,6 @@
 #include "Missions/DPMissionSubsystem.h"
+#include "Core/DPPowerLibrary.h"
+#include "Blueprint/UserWidget.h"
 
 #include "Core/DPProgressSubsystem.h"
 #include "DannyPhantom.h"
@@ -16,6 +18,8 @@
 #include "TimerManager.h"
 #include "UI/DPMissionHudWidget.h"
 #include "UObject/UObjectGlobals.h"
+#include "Misc/OutputDeviceNull.h"
+#include "UObject/UnrealType.h"
 #include "LevelSequence.h"
 #include "Misc/PackageName.h"
 #include "LevelSequenceActor.h"
@@ -35,6 +39,96 @@ void UDPMissionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		Dialogue->OnDialogueFinishedNative.AddUObject(this, &UDPMissionSubsystem::HandleDialogueFinished);
 	}
 	PostLoadHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &UDPMissionSubsystem::HandlePostLoadMap);
+	GetGameInstance()->GetTimerManager().SetTimer(FentonPowerTimer, FTimerDelegate::CreateUObject(this, &UDPMissionSubsystem::KeepFentonPower), 0.1f, true);
+}
+
+// As Danny Fenton the power bar never goes down (it can still fill up). As Phantom it works as normal.
+void UDPMissionSubsystem::KeepFentonPower()
+{
+	const APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const FBoolProperty* Ghost = Pawn ? FindFProperty<FBoolProperty>(Pawn->GetClass(), TEXT("GoneGhost?")) : nullptr;
+	if (!Ghost || Ghost->GetPropertyValue_InContainer(Pawn))
+	{
+		FentonPowerFloor = -1.0;
+		bFentonControlsDone = false;
+		return;
+	}
+	if (!bFentonControlsDone)
+	{
+		bFentonControlsDone = true;
+		// He has just become Danny Fenton (or the map just loaded). Flying leaves the "turn with the camera" controls on
+		// and the change back does not always undo them, so put the walking controls back, unless he is aiming.
+		const FBoolProperty* Fight = FindFProperty<FBoolProperty>(Pawn->GetClass(), TEXT("isFightModeActive?"));
+		UFunction* Walk = const_cast<APawn*>(Pawn)->FindFunction(TEXT("WalkingControls"));
+		if (Walk && Walk->NumParms == 0 && !(Fight && Fight->GetPropertyValue_InContainer(Pawn)))
+		{
+			const_cast<APawn*>(Pawn)->ProcessEvent(Walk, nullptr);
+			UE_LOG(LogDannyPhantom, Log, TEXT("Danny is Fenton: walking controls put back"));
+		}
+	}
+	double Power = 0.0;
+	if (!UDPPowerLibrary::CallStat(Pawn, TEXT("Stat Check"), TEXT("NewEnumerator3"), 0.0, Power))
+	{
+		return;
+	}
+	if (FentonPowerFloor < 0.0 || Power > FentonPowerFloor)
+	{
+		FentonPowerFloor = Power;
+	}
+	else if (Power < FentonPowerFloor - 0.01)
+	{
+		double Unused = 0.0;
+		UDPPowerLibrary::CallStat(Pawn, TEXT("Set Stat Value"), TEXT("NewEnumerator3"), FentonPowerFloor, Unused);
+	}
+}
+
+void UDPMissionSubsystem::GiveGameInput()
+{
+	if (++GameInputRuns >= 4)
+	{
+		GetGameInstance()->GetTimerManager().ClearTimer(GameInputTimer);
+	}
+	if (APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController())
+	{
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->SetShowMouseCursor(false);
+		if (APawn* Pawn = PC->GetPawn())
+		{
+			Pawn->EnableInput(PC);
+		}
+	}
+}
+
+void UDPMissionSubsystem::QuickSave()
+{
+	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
+	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	UFunction* Fn = Pawn ? Pawn->FindFunction(TEXT("AutoSave")) : nullptr;
+	if (!Fn || Fn->NumParms != 0 || bCutsceneActive)
+	{
+		return;
+	}
+	if (UDPProgressSubsystem* Progress = GetGameInstance()->GetSubsystem<UDPProgressSubsystem>())
+	{
+		Progress->SetCheckpoint(ActiveMission ? FSoftObjectPath(ActiveMission) : FSoftObjectPath(), ActiveMission ? ObjectiveIndex : -1);
+		Pawn->ProcessEvent(Fn, nullptr);
+		Progress->SaveProgress(UDPProgressSubsystem::StorySlotFor(TEXT("AutoSave")));
+		UE_LOG(LogDannyPhantom, Log, TEXT("Quicksave (%s, step %d)"), ActiveMission ? *ActiveMission->MissionId.ToString() : TEXT("no mission"), ObjectiveIndex);
+	}
+}
+
+void UDPMissionSubsystem::ResumePending()
+{
+	if (ActiveMission && ResumeIndex >= 0)
+	{
+		const int32 Index = ResumeIndex;
+		ResumeIndex = -1;
+		bResuming = true;
+		UE_LOG(LogDannyPhantom, Log, TEXT("Resuming %s at step %d"), *ActiveMission->MissionId.ToString(), Index);
+		BeginObjective(Index);
+		bResuming = false;
+	}
 }
 
 void UDPMissionSubsystem::Deinitialize()
@@ -146,6 +240,7 @@ void UDPMissionSubsystem::BeginObjective(int32 Index)
 	bObjectiveDone = false;
 	const FDPObjective& Objective = ActiveMission->Objectives[Index];
 	UE_LOG(LogDannyPhantom, Log, TEXT("Objective %d: %s"), Index, *Objective.Text.ToString());
+	CallOnPlayer(Objective.CallOnPlayerOnStart);
 	if (Objective.StartFollowing.Num() > 0 || Objective.StopFollowing.Num() > 0)
 	{
 		for (EDPCompanion C : Objective.StopFollowing) { StoryFollowers.Remove(C); }
@@ -154,6 +249,12 @@ void UDPMissionSubsystem::BeginObjective(int32 Index)
 	}
 	RefreshHud();
 	OnObjectiveChanged.Broadcast(Index);
+	// a quicksave at the start of every step the player plays (not in the middle of scenes)
+	if (!bResuming && (Objective.Type == EDPObjectiveType::ReachArea || Objective.Type == EDPObjectiveType::Interact || Objective.Type == EDPObjectiveType::DefeatGhosts
+		|| Objective.Type == EDPObjectiveType::Custom || Objective.Type == EDPObjectiveType::ReachMap))
+	{
+		GetGameInstance()->GetTimerManager().SetTimer(QuickSaveTimer, FTimerDelegate::CreateUObject(this, &UDPMissionSubsystem::QuickSave), 1.5f, false);
+	}
 
 	switch (Objective.Type)
 	{
@@ -175,6 +276,10 @@ void UDPMissionSubsystem::BeginObjective(int32 Index)
 		break;
 	default:
 		break;
+	}
+	if (!Objective.CompleteWhenPlayerIs.IsNone())
+	{
+		GetGameInstance()->GetTimerManager().SetTimer(PlayerVariableTimer, FTimerDelegate::CreateUObject(this, &UDPMissionSubsystem::CheckPlayerVariable), 0.2f, true, 1.0f);
 	}
 	if (!Objective.DialogueOnStart.IsNone())
 	{
@@ -248,6 +353,13 @@ void UDPMissionSubsystem::CompleteObjective()
 		for (EDPPower Power : Objective.UnlockPowers) { Progress->UnlockPower(Power); }
 		for (const FName& Flag : Objective.SetStoryFlags) { Progress->SetStoryFlag(Flag); }
 	}
+	CallOnPlayer(Objective.CallOnPlayerOnComplete);
+	if (!Objective.TipOnComplete.IsEmpty() && !bResuming)
+	{
+		ShowTip(Objective.TipOnComplete);
+	}
+	PlayerSyncRuns = 3;
+	SyncPlayerWithProgress();
 	const int32 Next = ObjectiveIndex + 1;
 	PlayThen(Objective.DialogueOnComplete, [this, Next]() { BeginObjective(Next); });
 }
@@ -300,9 +412,100 @@ void UDPMissionSubsystem::FinishMission()
 	PlayThen(Mission->DialogueOnComplete, Wrapup);
 }
 
+void UDPMissionSubsystem::SyncPlayerWithProgress()
+{
+	if (++PlayerSyncRuns >= 4)
+	{
+		GetGameInstance()->GetTimerManager().ClearTimer(PlayerSyncTimer);
+	}
+	const UDPProgressSubsystem* Progress = GetGameInstance()->GetSubsystem<UDPProgressSubsystem>();
+	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
+	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	if (!Progress || !Pawn)
+	{
+		return;
+	}
+	auto SetTrue = [Pawn](const TCHAR* Name)
+	{
+		const FBoolProperty* Prop = FindFProperty<FBoolProperty>(Pawn->GetClass(), Name);
+		if (Prop && !Prop->GetPropertyValue_InContainer(Pawn))
+		{
+			Prop->SetPropertyValue_InContainer(Pawn, true);
+			UE_LOG(LogDannyPhantom, Log, TEXT("Player %s restored from story progress"), Name);
+		}
+	};
+	if (Progress->IsPowerUnlocked(EDPPower::Thermos))
+	{
+		SetTrue(TEXT("HasThermos"));
+	}
+	// his health and power bars: his Blueprint skips making them on some map loads
+	if (!bCutsceneActive)
+	{
+		if (const FObjectProperty* HudProp = FindFProperty<FObjectProperty>(Pawn->GetClass(), TEXT("WB_HUD_REF")))
+		{
+			UUserWidget* HudWidget = Cast<UUserWidget>(HudProp->GetObjectPropertyValue_InContainer(Pawn));
+			if (!HudWidget)
+			{
+				if (UFunction* Init = Pawn->FindFunction(TEXT("InitializeHUD")))
+				{
+					if (Init->NumParms == 0)
+					{
+						Pawn->ProcessEvent(Init, nullptr);
+						UE_LOG(LogDannyPhantom, Log, TEXT("Player HUD was missing after the map load; made it again"));
+					}
+				}
+			}
+			else if (!HudWidget->IsInViewport())
+			{
+				HudWidget->AddToViewport();
+				UE_LOG(LogDannyPhantom, Log, TEXT("Player HUD was off screen after the map load; put it back"));
+			}
+		}
+	}
+	for (EDPPower P : { EDPPower::GoingGhost, EDPPower::Intangibility, EDPPower::Invisibility, EDPPower::EctoShield, EDPPower::FingerZap })
+	{
+		if (Progress->IsPowerUnlocked(P))
+		{
+			SetTrue(TEXT("GhostPowersEngaged"));
+			break;
+		}
+	}
+}
+
 void UDPMissionSubsystem::HandlePostLoadMap(UWorld* World)
 {
 	Hud = nullptr;
+	if (bGameInputAfterLoad)
+	{
+		bGameInputAfterLoad = false;
+		GameInputRuns = 0;
+		GetGameInstance()->GetTimerManager().SetTimer(GameInputTimer, FTimerDelegate::CreateUObject(this, &UDPMissionSubsystem::GiveGameInput), 0.4f, true, 0.1f);
+	}
+	if (PendingResumeObjective >= 0)
+	{
+		// a save was loaded: carry on the mission it was in, from the step it was on
+		UDPMissionData* Mission = Cast<UDPMissionData>(PendingResumeMission.TryLoad());
+		const int32 Index = PendingResumeObjective;
+		PendingResumeObjective = -1;
+		PendingResumeMission.Reset();
+		if (Mission && Mission->Objectives.IsValidIndex(Index))
+		{
+			ActiveMission = Mission;
+			ObjectiveIndex = INDEX_NONE;
+			StoryFollowers.Reset();
+			for (int32 i = 0; i < Index; ++i)
+			{
+				for (EDPCompanion C : Mission->Objectives[i].StopFollowing) { StoryFollowers.Remove(C); }
+				for (EDPCompanion C : Mission->Objectives[i].StartFollowing) { StoryFollowers.Add(C); }
+			}
+			ResumeIndex = Index;
+			// the level's actors began play while no mission was active: tell them, or the mission-only ones stay hidden
+			OnMissionStarted.Broadcast(Mission);
+			GetGameInstance()->GetTimerManager().SetTimer(ResumeTimer, FTimerDelegate::CreateUObject(this, &UDPMissionSubsystem::ResumePending), 1.2f, false);
+		}
+	}
+	PlayerSyncRuns = 0;
+	GetGameInstance()->GetTimerManager().SetTimer(PlayerSyncTimer, FTimerDelegate::CreateUObject(this, &UDPMissionSubsystem::SyncPlayerWithProgress), 0.75f, true, 0.4f);
 	if (StoryFollowers.Num() > 0)
 	{
 		// after the teleporter has put the player in place
@@ -449,6 +652,26 @@ void UDPMissionSubsystem::RefreshHud()
 	Widget->SetPrompt(Prompt);
 }
 
+void UDPMissionSubsystem::SetSkipKeyLabel(const FText& Label)
+{
+	if (!Label.EqualTo(SkipKeyLabel))
+	{
+		SkipKeyLabel = Label;
+		if (UDPMissionHudWidget* Widget = EnsureHud())
+		{
+			Widget->SetSkipKey(SkipKeyLabel);
+		}
+	}
+}
+
+void UDPMissionSubsystem::ShowTip(const FText& Tip, float Seconds)
+{
+	if (UDPMissionHudWidget* Widget = EnsureHud())
+	{
+		Widget->ShowTip(Tip, Seconds);
+	}
+}
+
 void UDPMissionSubsystem::SetInteractPrompt(const FText& NewPrompt)
 {
 	if (!NewPrompt.EqualTo(Prompt))
@@ -478,6 +701,18 @@ void UDPMissionSubsystem::StartCutscene(const FDPObjective& Objective)
 
 	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
 	UWorld* World = PC ? PC->GetWorld() : nullptr;
+	CutsceneHidden.Reset();
+	if (World)
+	{
+		for (TActorIterator<ADPStoryNPC> It(World); It; ++It)
+		{
+			if (It->IsFollowingPlayer() && !It->IsHidden())
+			{
+				It->SetActorHiddenInGame(true);
+				CutsceneHidden.Add(*It);
+			}
+		}
+	}
 	ULevelSequence* Sequence = Objective.Cutscene.LoadSynchronous();
 	float Seconds = 0.f;
 	if (World && Sequence)
@@ -585,6 +820,14 @@ void UDPMissionSubsystem::EndCutscene()
 		SequenceActor->Destroy();
 	}
 	CutsceneActor = nullptr;
+	for (const TWeakObjectPtr<AActor>& Hidden : CutsceneHidden)
+	{
+		if (AActor* Actor = Hidden.Get())
+		{
+			Actor->SetActorHiddenInGame(false);
+		}
+	}
+	CutsceneHidden.Reset();
 	TeleportPlayerToTag(CutsceneTeleportTag);
 	bCutsceneActive = false;
 	bCutsceneEnding = false;
@@ -594,6 +837,76 @@ void UDPMissionSubsystem::EndCutscene()
 	}
 	UE_LOG(LogDannyPhantom, Log, TEXT("Cutscene finished"));
 	CompleteObjective();
+}
+
+void UDPMissionSubsystem::CheckPlayerVariable()
+{
+	FDPObjective Objective;
+	if (!ActiveMission || bObjectiveDone || !GetCurrentObjective(Objective) || Objective.CompleteWhenPlayerIs.IsNone())
+	{
+		GetGameInstance()->GetTimerManager().ClearTimer(PlayerVariableTimer);
+		return;
+	}
+	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
+	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const FBoolProperty* Prop = Pawn ? FindFProperty<FBoolProperty>(Pawn->GetClass(), Objective.CompleteWhenPlayerIs) : nullptr;
+	if (Prop && Prop->GetPropertyValue_InContainer(Pawn))
+	{
+		GetGameInstance()->GetTimerManager().ClearTimer(PlayerVariableTimer);
+		UE_LOG(LogDannyPhantom, Log, TEXT("Player variable %s is true"), *Objective.CompleteWhenPlayerIs.ToString());
+		CompleteObjective();
+	}
+}
+
+void UDPMissionSubsystem::CallOnPlayer(FName FunctionName)
+{
+	if (FunctionName.IsNone())
+	{
+		return;
+	}
+	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
+	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	if (!Pawn)
+	{
+		return;
+	}
+	TArray<FString> Names;
+	FunctionName.ToString().ParseIntoArray(Names, TEXT(","), true);
+	UDPProgressSubsystem* Progress = GetGameInstance()->GetSubsystem<UDPProgressSubsystem>();
+	if (Progress)
+	{
+		Progress->SetScriptedOverride(true);   // the story is doing this, so power locks do not apply
+	}
+	for (FString& Name : Names)
+	{
+		Name.TrimStartAndEndInline();
+		// "GoGhost@GoneGhost?" = only when the player's GoneGhost? is true; "GoGhost@!GoneGhost?" = only when it is false
+		FString Condition;
+		if (Name.Split(TEXT("@"), &Name, &Condition))
+		{
+			Name.TrimStartAndEndInline();
+			Condition.TrimStartAndEndInline();
+			const bool bWantTrue = !Condition.RemoveFromStart(TEXT("!"));
+			const FBoolProperty* Prop = FindFProperty<FBoolProperty>(Pawn->GetClass(), FName(*Condition));
+			if (Prop && Prop->GetPropertyValue_InContainer(Pawn) != bWantTrue)
+			{
+				UE_LOG(LogDannyPhantom, Log, TEXT("Skipped %s on the player (%s is %s)"), *Name, *Condition, bWantTrue ? TEXT("false") : TEXT("true"));
+				continue;
+			}
+		}
+		if (!Pawn->FindFunction(FName(*Name)))
+		{
+			UE_LOG(LogDannyPhantom, Warning, TEXT("Player has no function or event named %s"), *Name);
+			continue;
+		}
+		FOutputDeviceNull Ar;
+		Pawn->CallFunctionByNameWithArguments(*Name, Ar, nullptr, true);
+		UE_LOG(LogDannyPhantom, Log, TEXT("Called %s on the player"), *Name);
+	}
+	if (Progress)
+	{
+		Progress->SetScriptedOverride(false);
+	}
 }
 
 void UDPMissionSubsystem::TeleportPlayerToTag(FName Tag)
@@ -624,7 +937,7 @@ void UDPMissionSubsystem::TeleportPlayerToTag(FName Tag)
 AActor* UDPMissionSubsystem::ResolveWaypointActor(UWorld* World) const
 {
 	FDPObjective Objective;
-	if (!World || bCutsceneActive || bObjectiveDone || !GetCurrentObjective(Objective))
+	if (!World || bCutsceneActive || bObjectiveDone || !GetCurrentObjective(Objective) || Objective.bHideMarker)
 	{
 		return nullptr;
 	}

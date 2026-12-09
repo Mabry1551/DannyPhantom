@@ -33,6 +33,13 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pickup")
 	TObjectPtr<URotatingMovementComponent> Spin;
 
+	/**
+	 * Optional: picking this up completes the mission step (type Custom) with this tag.
+	 * If the save already has this pickup, the step completes by itself when it comes up.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pickup")
+	FName ReportObjectiveTag;
+
 	UFUNCTION(BlueprintPure, Category = "Pickup")
 	FName GetResolvedId() const;
 
@@ -50,6 +57,9 @@ protected:
 	virtual bool Collect(const FName& Id, int32& OutNewBalance) PURE_VIRTUAL(ADPPickupBase::Collect, return false;);
 
 private:
+	void ReportIfWanted();
+	FTimerHandle ReportTimer;
+
 	UFUNCTION()
 	void HandleOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp,
 		int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
