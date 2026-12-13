@@ -103,6 +103,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
 	static TArray<FString> GetDesignerWidgetNames(UBlueprint* WidgetBlueprint);
 
+	/** Where each widget sits when its parent is a canvas: anchors, offsets, alignment. One line per widget. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static TArray<FString> GetDesignerLayout(UBlueprint* WidgetBlueprint);
+
 	/**
 	 * Adds a call to a static function straight after an event (e.g. "Construct") in a Blueprint's graph, before
 	 * whatever the event already did. If SelfPinName is given, the Blueprint itself is passed into that input.
@@ -110,4 +114,15 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
 	static bool InsertCallAfterEvent(UBlueprint* Blueprint, const FString& GraphName, FName EventName, UClass* FunctionOwner, FName FunctionName, FName SelfPinName);
+
+	/** Changes the typed-in value of one input pin on one node (e.g. a number in a multiply). Returns the old value, or "" if not found. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static FString SetPinDefault(UBlueprint* Blueprint, const FString& GraphName, const FString& NodeName, FName PinName, const FString& NewValue);
+
+	/**
+	 * Replaces one call or interface-message node with a NEW call to a static function: the wires into and out of it are
+	 * moved across, and whatever the old node was aimed at is wired to TargetParam. Returns the new node's name, or "".
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static FString SwapCallForStatic(UBlueprint* Blueprint, const FString& GraphName, const FString& NodeName, UClass* FunctionOwner, FName FunctionName, FName TargetParam);
 };

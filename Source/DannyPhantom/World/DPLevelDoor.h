@@ -37,6 +37,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door", meta = (ClampMin = "0"))
 	float FadeSeconds = 0.6f;
 
+	/** If set, the door stays locked until this story flag is set (e.g. OpsCenterUnlocked). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door|Lock")
+	FName RequiredStoryFlag;
+
+	/** Prompt shown while locked. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door|Lock")
+	FText LockedPrompt = NSLOCTEXT("DP", "DoorLocked", "Locked");
+
+	/** Dialogue scene played when the player tries it while locked (none: nothing is said). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door|Lock")
+	FName LockedDialogue;
+
+	bool IsLocked() const;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -45,6 +59,10 @@ protected:
 
 	void Travel();
 
+	void RefreshPrompt();
+
 	FTimerHandle TravelTimer;
+	FTimerHandle PromptTimer;
+	FText OpenPrompt;
 	bool bUsed = false;
 };

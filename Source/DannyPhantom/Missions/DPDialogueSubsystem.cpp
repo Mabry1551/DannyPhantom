@@ -1,7 +1,9 @@
 #include "Missions/DPDialogueSubsystem.h"
 
 #include "DannyPhantom.h"
+#include "Components/AudioComponent.h"
 #include "Engine/DataTable.h"
+#include "Sound/SoundBase.h"
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/PlayerController.h"
@@ -36,6 +38,7 @@ namespace
 		{
 			return false;
 		}
+		Out.RowName = RowName;
 		for (TFieldIterator<FProperty> It(Table->GetRowStruct()); It; ++It)
 		{
 			const FProperty* Prop = *It;
@@ -166,7 +169,22 @@ void UDPDialogueSubsystem::ShowLine(int32 Index)
 			PC->SetViewTargetWithBlend(Targets[0], 0.5f);
 		}
 	}
-	const float Seconds = Line.Duration > 0.f ? Line.Duration : FMath::Clamp(1.5f + Line.Line.ToString().Len() * 0.055f, 2.5f, 9.f);
+	float Seconds = Line.Duration > 0.f ? Line.Duration : FMath::Clamp(1.5f + Line.Line.ToString().Len() * 0.055f, 2.5f, 9.f);
+	StopVoice();
+	if (!Line.RowName.IsNone())
+	{
+		const FString Name = Line.RowName.ToString();
+		const FString Path = FString::Printf(TEXT("/Game/Audio/Dialogue/Voice/%s.%s"), *Name, *Name);
+		if (USoundBase* Clip = LoadObject<USoundBase>(nullptr, *Path, nullptr, LOAD_Quiet | LOAD_NoWarn))
+		{
+			Voice = UGameplayStatics::SpawnSound2D(PC ? static_cast<UObject*>(PC) : GetGameInstance(), Clip);
+			const float ClipSeconds = Clip->GetDuration();
+			if (ClipSeconds > 0.f && ClipSeconds < 60.f)
+			{
+				Seconds = FMath::Max(Seconds, ClipSeconds + 0.4f);
+			}
+		}
+	}
 	GetGameInstance()->GetTimerManager().SetTimer(LineTimer, FTimerDelegate::CreateUObject(this, &UDPDialogueSubsystem::AdvanceLine), Seconds, false);
 }
 
@@ -186,8 +204,18 @@ void UDPDialogueSubsystem::StopDialogue()
 	}
 }
 
+void UDPDialogueSubsystem::StopVoice()
+{
+	if (Voice)
+	{
+		Voice->Stop();
+		Voice = nullptr;
+	}
+}
+
 void UDPDialogueSubsystem::Finish()
 {
+	StopVoice();
 	if (GetGameInstance())
 	{
 		GetGameInstance()->GetTimerManager().ClearTimer(LineTimer);

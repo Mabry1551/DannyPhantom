@@ -1,5 +1,7 @@
 #include "Core/DPGameFlowLibrary.h"
 
+#include "Combat/DPPlayerGuardSubsystem.h"
+
 #include "Core/DPProgressSubsystem.h"
 #include "DannyPhantom.h"
 #include "Engine/Engine.h"
@@ -70,6 +72,7 @@ void UDPGameFlowLibrary::ShowWidgetIfValid(UWidget* Widget)
 
 void UDPGameFlowLibrary::LoadSavedGame(const UObject* WorldContextObject)
 {
+	UDPPlayerGuardSubsystem::RestoreHealthAfterNextLoad();
 	UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull) : nullptr;
 	UGameInstance* GI = World ? World->GetGameInstance() : nullptr;
 	if (!GI)
@@ -141,6 +144,7 @@ void UDPGameFlowLibrary::LoadQuickSave(const UObject* WorldContextObject)
 		return;
 	}
 	static const FString QuickSlot(TEXT("AutoSave"));
+	UDPPlayerGuardSubsystem::RestoreHealthAfterNextLoad();       // he comes back with full health, not the sliver the save had
 	if (UGameplayStatics::DoesSaveGameExist(QuickSlot, 0))
 	{
 		if (const FStrProperty* SlotProp = FindFProperty<FStrProperty>(GI->GetClass(), TEXT("GameSlotName")))

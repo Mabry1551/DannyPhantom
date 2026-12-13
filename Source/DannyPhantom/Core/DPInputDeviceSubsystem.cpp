@@ -1,5 +1,8 @@
 #include "Core/DPInputDeviceSubsystem.h"
 
+#include "Core/DPMenuNavSubsystem.h"
+#include "InputCoreTypes.h"
+
 #include "EnhancedInputSubsystems.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -24,6 +27,10 @@ public:
 	virtual bool HandleKeyDownEvent(FSlateApplication&, const FKeyEvent& Event) override
 	{
 		Tell(Event.GetKey().IsGamepadKey());
+		if (Event.GetKey() == EKeys::Gamepad_FaceButton_Right && !Event.IsRepeat() && UDPMenuNavSubsystem::TryBack())
+		{
+			return true;        // B pressed a menu's Back button
+		}
 		return false;
 	}
 	virtual bool HandleAnalogInputEvent(FSlateApplication&, const FAnalogInputEvent& Event) override

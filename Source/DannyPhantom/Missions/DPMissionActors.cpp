@@ -25,7 +25,9 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "NavigationSystem.h"
 #include "World/DPIndoorFlightComponent.h"
+#include "Reputation/RepSubsystem.h"
 
 namespace
 {
@@ -71,6 +73,7 @@ void ADPObjectiveTrigger::HandleOverlap(UPrimitiveComponent*, AActor* OtherActor
 ADPStoryNPC::ADPStoryNPC()
 {
 	Interactable = CreateDefaultSubobject<UDPInteractableComponent>(TEXT("Interactable"));
+	Interactable->bNotAsGhost = true;       // story people do not chat with the ghost boy
 	AutoPossessAI = EAutoPossessAI::Disabled;
 	AIControllerClass = AAIController::StaticClass();
 	GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, -90.f));
@@ -86,6 +89,7 @@ ADPStoryNPC::ADPStoryNPC()
 void ADPStoryNPC::BeginPlay()
 {
 	Super::BeginPlay();
+	Tags.AddUnique(URepSubsystem::PersonTag);       // they see what Danny does and remember it, like the townspeople
 	if (IdleAnimation && !GetMesh()->GetAnimClass())
 	{
 		CurrentLoop = IdleAnimation;
@@ -117,6 +121,11 @@ void ADPStoryNPC::PlayLoop(UAnimationAsset* Anim)
 		CurrentLoop = Anim;
 		GetMesh()->PlayAnimation(Anim, true);
 	}
+}
+
+void ADPStoryNPC::ShowWalking(bool bWalking)
+{
+	PlayLoop(bWalking && WalkAnimation ? WalkAnimation.Get() : IdleAnimation.Get());
 }
 
 void ADPStoryNPC::ApplyCompanionDefaults(EDPCompanion InCompanion)
@@ -229,7 +238,7 @@ void ADPStoryNPC::Tick(float DeltaSeconds)
 			const float ToGoal = FVector::Dist2D(Me, Goal);
 			const float PlayerSpeed = Player->GetVelocity().Size2D();
 			// on foot they keep a calmer pace; while he flies they may run flat out to keep up
-			const float Top = bPlayerOnGround ? 480.f : 650.f;
+			const float Top = bPlayerOnGround ? FMath::Max(480.f, PlayerSpeed * 1.02f) : FMath::Max(650.f, PlayerSpeed);      // they run flat out when he sprints
 			GetCharacterMovement()->MaxWalkSpeed = ToGoal > 900.f ? Top : FMath::Clamp(PlayerSpeed * (bPlayerOnGround ? 0.95f : 1.05f) + ToGoal * (bPlayerOnGround ? 0.25f : 0.35f), 180.f, Top);
 			RepathTimer -= DeltaSeconds;
 			if (AI && !bNavFailed && RepathTimer <= 0.f)
@@ -313,11 +322,46 @@ void ADPStoryNPC::RunAway(FName DoorTag)
 	}
 }
 
+void ADPStoryNPC::StartWalkOff()
+{
+	bWalkingOff = true;
+	bLeaving = true;
+	bFollowing = false;
+	bNavFailed = false;
+	LeaveTime = 0.f;
+	RepathTimer = 0.f;
+	LeaveGoal = GetActorLocation() + GetActorForwardVector() * 2500.f;
+	if (!GetController()) { SpawnDefaultController(); }
+	Interactable->Deactivate();
+	GetCharacterMovement()->MaxWalkSpeed = 200.f;
+	SetActorTickEnabled(true);
+}
+
 void ADPStoryNPC::TickLeave(float DeltaSeconds)
 {
 	LeaveTime += DeltaSeconds;
 	const FVector Me = GetActorLocation();
-	if (FVector::Dist2D(Me, LeaveGoal) < 90.f || LeaveTime > 30.f)
+	if (bWalkingOff)
+	{
+		// head for the next marker; vanish once Danny is not looking (or after a long while)
+		if (const UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
+		{
+			if (const AActor* Marker = Missions->ResolveWaypointActor(GetWorld())) { LeaveGoal = Marker->GetActorLocation(); }
+		}
+		if ((LeaveTime > 8.f && !WasRecentlyRendered(0.3f)) || LeaveTime > 45.f)
+		{
+			bWalkingOff = false;
+			BeGone();
+			return;
+		}
+		if (FVector::Dist2D(Me, LeaveGoal) < 150.f)
+		{
+			if (AAIController* StopAI = Cast<AAIController>(GetController())) { StopAI->StopMovement(); }
+			PlayLoop(IdleAnimation.Get());
+			return;
+		}
+	}
+	if (!bWalkingOff && (FVector::Dist2D(Me, LeaveGoal) < 90.f || LeaveTime > 30.f))
 	{
 		if (bStayWhereTheyGo)
 		{
@@ -332,6 +376,31 @@ void ADPStoryNPC::TickLeave(float DeltaSeconds)
 		return;
 	}
 	AAIController* AI = Cast<AAIController>(GetController());
+	// stuck against something: back onto the walkable area and ask for a fresh path; out of sight, just slip away
+	if (FVector::Dist2D(Me, StuckCheckPos) > 40.f) { StuckCheckPos = Me; StuckTime = 0.f; }
+	else { StuckTime += DeltaSeconds; }
+	if (StuckTime > 2.5f)
+	{
+		StuckTime = 0.f;
+		++StuckTries;
+		if (!bStayWhereTheyGo && (!WasRecentlyRendered(0.5f) || StuckTries >= 4))
+		{
+			UE_LOG(LogDannyPhantom, Log, TEXT("%s was stuck leaving: slipped away"), *GetName());
+			BeGone();
+			return;
+		}
+		if (UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+		{
+			FNavLocation OnNav;
+			if (Nav->ProjectPointToNavigation(Me, OnNav, FVector(250.f, 250.f, 300.f)))
+			{
+				SetActorLocation(OnNav.Location + FVector(0.f, 0.f, GetSimpleCollisionHalfHeight()), false, nullptr, ETeleportType::TeleportPhysics);
+			}
+		}
+		bNavFailed = false;
+		RepathTimer = 0.f;
+		UE_LOG(LogDannyPhantom, Log, TEXT("%s was stuck leaving: trying a fresh path (%d)"), *GetName(), StuckTries);
+	}
 	RepathTimer -= DeltaSeconds;
 	if (AI && !bNavFailed && RepathTimer <= 0.f)
 	{
@@ -366,6 +435,11 @@ void ADPStoryNPC::RefreshVisibility(UDPMissionData*)
 	const UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this);
 	const UDPMissionData* Active = Missions ? Missions->GetActiveMission() : nullptr;
 	const bool bShow = !bGone && Active && OnlyDuringMissions.Contains(Active->MissionId);
+	if (!bShow && bWalkOffAtMissionEnd && !bGone && !IsHidden() && HasActorBegunPlay())
+	{
+		if (!bWalkingOff) { StartWalkOff(); }
+		return;       // they walk away first; StartWalkOff hides them once Danny is not looking
+	}
 	SetActorHiddenInGame(!bShow);
 	SetActorEnableCollision(bShow);
 	if (AmbientSound)
@@ -493,6 +567,11 @@ void ADPGhostWave::SpawnWave()
 
 void ADPGhostWave::HandleGhostDestroyed(AActor* DestroyedActor)
 {
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!IsValid(Player) || Player->IsActorBeingDestroyed())
+	{
+		return;       // Danny just died and his Blueprint cleared the ghosts away: nobody was beaten
+	}
 	Alive.RemoveAll([DestroyedActor](const TWeakObjectPtr<APawn>& G) { return !G.IsValid() || G.Get() == DestroyedActor; });
 	if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
 	{
@@ -594,6 +673,14 @@ void ADPInteractPoint::BeginPlay()
 {
 	Super::BeginPlay();
 	Interactable->OnInteracted.AddDynamic(this, &ADPInteractPoint::HandleUsed);
+	if (FollowActor)
+	{
+		FTimerHandle Follow;
+		GetWorldTimerManager().SetTimer(Follow, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			if (FollowActor) { SetActorLocation(FollowActor->GetActorLocation() + FVector(0.f, 0.f, 10.f)); }
+		}), 0.5f, true, 0.1f);
+	}
 	if (OnlyDuringMissions.Num() > 0)
 	{
 		if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
@@ -662,6 +749,10 @@ void ADPGhostFormWatcher::Tick(float DeltaSeconds)
 			{
 				Who->SetActorHiddenInGame(true);
 				Who->SetActorEnableCollision(false);
+				Who->Tags.AddUnique(TEXT("DP_RanAway"));
+				FRunner Gone = Runners[i];
+				Gone.Time = 0.f;
+				Away.Add(Gone);
 			}
 			Runners.RemoveAt(i);
 		}
@@ -673,6 +764,26 @@ void ADPGhostFormWatcher::Tick(float DeltaSeconds)
 
 	// is Danny in his ghost form? (his Blueprint's "GoneGhost?" variable)
 	const FBoolProperty* Ghost = FindFProperty<FBoolProperty>(Player->GetClass(), TEXT("GoneGhost?"));
+	const bool bGhostNow = Ghost && Ghost->GetPropertyValue_InContainer(Player) && !Player->IsHidden();
+	// those who ran out come home again once the ghost has gone
+	for (int32 i = Away.Num() - 1; i >= 0 && ReturnAfterSeconds > 0.f; --i)
+	{
+		ACharacter* Who = Away[i].Who.Get();
+		Away[i].Time += DeltaSeconds;
+		if (!Who) { Away.RemoveAt(i); continue; }
+		const bool bFar = FVector::Dist(Player->GetActorLocation(), Away[i].Home) > SightDistance * 1.5f;
+		if (Away[i].Time >= ReturnAfterSeconds && (!bGhostNow || bFar))
+		{
+			Who->SetActorLocation(Away[i].Home, false, nullptr, ETeleportType::TeleportPhysics);
+			Who->SetActorHiddenInGame(false);
+			Who->SetActorEnableCollision(true);
+			Who->Tags.Remove(TEXT("DP_RanAway"));
+			if (Away[i].WalkSpeed > 0.f) { Who->GetCharacterMovement()->MaxWalkSpeed = Away[i].WalkSpeed; }
+			Started.Remove(Who);
+			UE_LOG(LogDannyPhantom, Log, TEXT("%s came back home"), *Who->GetName());
+			Away.RemoveAt(i);
+		}
+	}
 	if (!Ghost || !Ghost->GetPropertyValue_InContainer(Player) || Player->IsHidden())
 	{
 		return;
@@ -722,8 +833,10 @@ void ADPGhostFormWatcher::Tick(float DeltaSeconds)
 			{
 				Character->SpawnDefaultController();
 			}
-			Character->GetCharacterMovement()->MaxWalkSpeed = RunSpeed;
 			FRunner Runner;
+			Runner.WalkSpeed = Character->GetCharacterMovement()->MaxWalkSpeed;
+			Runner.Home = Character->GetActorLocation();
+			Character->GetCharacterMovement()->MaxWalkSpeed = RunSpeed;
 			Runner.Who = Character;
 			Runners.Add(Runner);
 		}

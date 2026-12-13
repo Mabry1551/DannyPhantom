@@ -106,6 +106,10 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<class UAudioComponent> AmbientAudio;
 
+	/** When their mission ends, they walk toward the next objective's marker and vanish once Danny is not looking. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story NPC")
+	bool bWalkOffAtMissionEnd = false;
+
 	/** After walking or running to Leave To Tag they stay there instead of disappearing. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story NPC")
 	bool bStayWhereTheyGo = false;
@@ -115,6 +119,9 @@ public:
 
 	/** Sets mesh, scale and animations from the friend's defaults (used for spawned followers). */
 	void ApplyCompanionDefaults(EDPCompanion InCompanion);
+
+	/** For characters moved by a script rather than by their own legs: show the walking loop, or the standing one. */
+	void ShowWalking(bool bWalking);
 
 protected:
 	virtual void BeginPlay() override;
@@ -129,6 +136,8 @@ private:
 	void TickLeave(float DeltaSeconds);
 	void BeGone();
 	bool bLeaving = false;
+	bool bWalkingOff = false;
+	void StartWalkOff();
 	bool bRunning = false;
 	bool bGone = false;
 	FVector LeaveGoal = FVector::ZeroVector;
@@ -138,6 +147,9 @@ private:
 	bool bNavFailed = false;
 	float FollowSide = 0.f;
 	float RepathTimer = 0.f;
+	FVector StuckCheckPos = FVector::ZeroVector;
+	float StuckTime = 0.f;
+	int32 StuckTries = 0;
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimationAsset> CurrentLoop;
 };
@@ -272,6 +284,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interact")
 	bool bHidePropWhenUsed = true;
 
+	/** If set, the spot stays with this actor wherever a mission moves them (e.g. small talk with a person). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Interact")
+	TObjectPtr<AActor> FollowActor;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -316,6 +332,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Watcher")
 	FName StopAfterStoryFlag;
 
+	/** People who ran out come back this many seconds later, once the ghost is gone (0 = never). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Watcher")
+	float ReturnAfterSeconds = 30.f;
+
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
@@ -323,8 +343,11 @@ private:
 	{
 		TWeakObjectPtr<ACharacter> Who;
 		float Time = 0.f;
+		FVector Home = FVector::ZeroVector;
+		float WalkSpeed = 0.f;
 	};
 	TArray<FRunner> Runners;
+	TArray<FRunner> Away;
 	TSet<TWeakObjectPtr<AActor>> Started;
 };
 

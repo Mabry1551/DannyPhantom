@@ -1,4 +1,12 @@
 #include "Core/DPProgressSubsystem.h"
+#include "Core/DPInputDeviceSubsystem.h"
+#include "Missions/DPMissionSubsystem.h"
+#include "InputAction.h"
+
+#include "Economy/EcoWalletSubsystem.h"
+#include "Outfits/FitOutfitSubsystem.h"
+#include "Reputation/DPReputationGlue.h"
+#include "Reputation/RepSubsystem.h"
 
 #include "Core/DPProgressSaveGame.h"
 #include "DannyPhantom.h"
@@ -15,6 +23,9 @@
 void UDPProgressSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	Collection.InitializeDependency<UFitOutfitSubsystem>();
+	Collection.InitializeDependency<UEcoWalletSubsystem>();      // the wallet must exist before progress is loaded into it
+	Collection.InitializeDependency<URepSubsystem>();
 	ResetProgress();
 	// In the real game, pick up where the player left off. Play-in-editor always starts fresh for testing.
 	const FWorldContext* Context = GetGameInstance() ? GetGameInstance()->GetWorldContext() : nullptr;
@@ -89,6 +100,24 @@ void UDPProgressSubsystem::UnlockPower(EDPPower Power)
 	UE_LOG(LogDannyPhantom, Log, TEXT("Power unlocked: %s"), *UEnum::GetValueAsString(Power));
 	OnPowerUnlocked.Broadcast(Power);
 	OnPowerLevelChanged.Broadcast(Power);
+	UGameInstance* GI = GetGameInstance();
+	if (Power == EDPPower::IceSpikes && GI)
+	{
+		// Overshadow comes right after Ice Spikes
+		FTimerHandle Next;
+		GI->GetTimerManager().SetTimer(Next, FTimerDelegate::CreateWeakLambda(this, [this]() { UnlockPower(EDPPower::Overshadow); }), 3.f, false);
+	}
+	else if (Power == EDPPower::Overshadow && GI)
+	{
+		if (UDPMissionSubsystem* Missions = GI->GetSubsystem<UDPMissionSubsystem>())
+		{
+			const FText Key = UDPInputDeviceSubsystem::GetKeyLabelForAction(GI, LoadObject<UInputAction>(nullptr, TEXT("/Game/ThirdPerson/Input/Actions/IA_Overshadow.IA_Overshadow")));
+			Missions->ShowCallout(NSLOCTEXT("DP", "NewPowerOvershadow", "NEW POWER: OVERSHADOW"), FText::Format(NSLOCTEXT("DP", "NewPowerOvershadowHow", "As Phantom, walk up to someone and press {0}"), Key), FLinearColor(0.3f, 1.f, 0.4f));
+			Missions->ShowTip(FText::Format(NSLOCTEXT("DP", "OvershadowTip", "Overshadow: as Phantom, stand next to a person and press {0} to slip inside them and walk around as them. Nobody panics at an ordinary person. It drains your ghost power, and you are thrown out when it runs low. Press {0} again to leave."), Key), 14.f);
+			FTimerHandle Clear;
+			GI->GetTimerManager().SetTimer(Clear, FTimerDelegate::CreateWeakLambda(Missions, [Missions]() { Missions->ShowCallout(FText::GetEmpty(), FText::GetEmpty()); }), 5.f, false);
+		}
+	}
 }
 
 int32 UDPProgressSubsystem::GetPowerLevel(EDPPower Power) const
@@ -381,6 +410,18 @@ bool UDPProgressSubsystem::SaveProgress(const FString& SlotName)
 	{
 		return false;
 	}
+	if (const UEcoWalletSubsystem* Wallet = GetGameInstance()->GetSubsystem<UEcoWalletSubsystem>())
+	{
+		Progress.Wallet = Wallet->GetData();      // the wallet owns the money while the game runs
+	}
+	if (const UFitOutfitSubsystem* Fit = GetGameInstance()->GetSubsystem<UFitOutfitSubsystem>())
+	{
+		Progress.Outfits = Fit->GetData();
+	}
+	if (const URepSubsystem* Rep = GetGameInstance()->GetSubsystem<URepSubsystem>())
+	{
+		Progress.Reputation = Rep->GetData();
+	}
 	Save->Progress = Progress;
 	return UGameplayStatics::SaveGameToSlot(Save, SlotName, 0);
 }
@@ -397,6 +438,22 @@ bool UDPProgressSubsystem::LoadProgress(const FString& SlotName)
 		return false;
 	}
 	Progress = Save->Progress;
+	if (UEcoWalletSubsystem* Wallet = GetGameInstance()->GetSubsystem<UEcoWalletSubsystem>())
+	{
+		Wallet->SetData(Progress.Wallet);
+	}
+	if (UFitOutfitSubsystem* Fit = GetGameInstance()->GetSubsystem<UFitOutfitSubsystem>())
+	{
+		Fit->SetData(Progress.Outfits);
+	}
+	if (URepSubsystem* Rep = GetGameInstance()->GetSubsystem<URepSubsystem>())
+	{
+		Rep->SetData(Progress.Reputation);
+		if (Progress.Reputation.Version == 0)
+		{
+			UDPReputationGlue::SeedFromStory(GetGameInstance());       // a save from before reputation: start from the story so far
+		}
+	}
 	OnProgressLoaded.Broadcast();
 	return true;
 }
@@ -404,11 +461,23 @@ bool UDPProgressSubsystem::LoadProgress(const FString& SlotName)
 void UDPProgressSubsystem::ResetProgress()
 {
 	Progress = FDPProgressData();
-	for (EDPZone Zone : { EDPZone::SchoolArea, EDPZone::NastyBurgerArea, EDPZone::Subdivision, EDPZone::SamsHouseArea, EDPZone::Beach })
+	for (EDPZone Zone : { EDPZone::SchoolArea, EDPZone::NastyBurgerArea, EDPZone::Subdivision, EDPZone::SamsHouseArea, EDPZone::Beach, EDPZone::Park, EDPZone::FentonWorksArea, EDPZone::EastSide })
 	{
 		Progress.ZoneStates.Add(Zone, EDPZoneState::Locked);
 	}
 	bPowersSuppressed = false;
+	if (UEcoWalletSubsystem* Wallet = GetGameInstance()->GetSubsystem<UEcoWalletSubsystem>())
+	{
+		Wallet->SetData(Progress.Wallet);      // a new game starts with an empty wallet
+	}
+	if (UFitOutfitSubsystem* Fit = GetGameInstance()->GetSubsystem<UFitOutfitSubsystem>())
+	{
+		Fit->SetData(Progress.Outfits);       // and in the default clothes
+	}
+	if (URepSubsystem* Rep = GetGameInstance()->GetSubsystem<URepSubsystem>())
+	{
+		Rep->StartNew();                      // and with the town afraid of the ghost boy
+	}
 	OnProgressLoaded.Broadcast();
 }
 
@@ -465,7 +534,7 @@ namespace DPCheats
 			UDPProgressSubsystem* P = FromWorld(World);
 			if (P && Args.Num() >= 2)
 			{
-				P->SetZoneState(static_cast<EDPZone>(FMath::Clamp(FCString::Atoi(*Args[0]), 0, 4)),
+				P->SetZoneState(static_cast<EDPZone>(FMath::Clamp(FCString::Atoi(*Args[0]), 0, 7)),
 					static_cast<EDPZoneState>(FMath::Clamp(FCString::Atoi(*Args[1]), 0, 3)));
 			}
 		}));

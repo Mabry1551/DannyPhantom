@@ -6,6 +6,7 @@
 
 class UDPDialogueWidget;
 class UTexture2D;
+class UAudioComponent;
 
 USTRUCT(BlueprintType)
 struct FDPDialogueLine
@@ -28,6 +29,10 @@ struct FDPDialogueLine
 	/** Camera looks at the actor with this tag while the line plays (optional). */
 	UPROPERTY(BlueprintReadOnly, Category = "Dialogue")
 	FName CameraTag;
+
+	/** The DT_Dialogue row this came from. A sound at /Game/Audio/Dialogue/Voice/<RowName> plays with the line. */
+	UPROPERTY(BlueprintReadOnly, Category = "Dialogue")
+	FName RowName;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FDPOnDialogueFinished, FName, Scene);
@@ -81,4 +86,10 @@ private:
 	int32 LineIndex = 0;
 	FName CurrentScene;
 	FTimerHandle LineTimer;
+
+	/** Voice clip for the current line, if one exists. */
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> Voice;
+
+	void StopVoice();
 };

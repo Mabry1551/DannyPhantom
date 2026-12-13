@@ -38,6 +38,11 @@ public:
 	FSoftObjectPath GetCheckpointMission() const { return Progress.CheckpointMission; }
 	int32 GetCheckpointObjective() const { return Progress.CheckpointObjective; }
 
+	/** The two equipped powers, kept with the story progress so they survive quitting. */
+	void SetPowerSlots(int32 Offensive, int32 Defensive) { Progress.OffensivePowerSlot = Offensive; Progress.DefensivePowerSlot = Defensive; }
+	int32 GetOffensivePowerSlot() const { return Progress.OffensivePowerSlot; }
+	int32 GetDefensivePowerSlot() const { return Progress.DefensivePowerSlot; }
+
 	/** Convenience accessor for C++. */
 	static UDPProgressSubsystem* Get(const UObject* WorldContextObject);
 
@@ -110,6 +115,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Zones")
 	bool IsZoneHaunted(EDPZone Zone) const;
 
+	/** Has this mission (by its id, e.g. M8) been finished in this save? */
+	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Missions")
+	bool HasCompletedMission(FName MissionId) const { return Progress.CompletedMissions.Contains(MissionId); }
+
 	/** The power each zone unlocks when liberated. Beach unlocks Ice Beam; Ice Spikes is unlocked alongside it. */
 	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Zones")
 	static EDPPower GetZoneRewardPower(EDPZone Zone);
@@ -130,6 +139,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Story")
 	bool HasStoryFlag(FName Flag) const;
+
+	/** Where a drivable car was last left (saved with the story). */
+	void SetVehicleSpot(FName CarId, const FTransform& Where) { if (!CarId.IsNone()) { Progress.VehicleSpots.Add(CarId, Where); } }
+	bool GetVehicleSpot(FName CarId, FTransform& OutWhere) const { const FTransform* T = Progress.VehicleSpots.Find(CarId); if (T) { OutWhere = *T; } return T != nullptr; }
 
 	// ---- Upgrade points -------------------------------------------------------
 	/** Records a hidden upgrade-point spot as found and adds Amount points. False if already found. */

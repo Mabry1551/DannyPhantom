@@ -2,6 +2,9 @@
 
 #include "Components/AudioComponent.h"
 #include "Components/SceneComponent.h"
+#include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
 #include "Missions/DPMissionSubsystem.h"
 #include "Missions/DPMissionTypes.h"
 #include "Sound/SoundBase.h"
@@ -32,6 +35,29 @@ void ADPMissionPlacement::BeginPlay()
 		Subsystem->OnMissionCompleted.AddDynamic(this, &ADPMissionPlacement::Refresh);
 	}
 	Refresh(nullptr);
+	if (Sound)
+	{
+		GetWorldTimerManager().SetTimer(SoundTimer, this, &ADPMissionPlacement::KeepSoundGoing, 0.5f, true);
+	}
+}
+
+void ADPMissionPlacement::KeepSoundGoing()
+{
+	const UDPMissionSubsystem* Subsystem = UDPMissionSubsystem::Get(this);
+	const UDPMissionData* Active = Subsystem ? Subsystem->GetActiveMission() : nullptr;
+	const bool bOn = Sound && Active && Missions.Contains(Active->MissionId);
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	const bool bNear = Player && FVector::Dist(Player->GetActorLocation(), GetActorLocation()) < SoundDistance + 250.f;
+	if (bOn && bNear && !Audio->IsPlaying())
+	{
+		Audio->AttenuationOverrides.FalloffDistance = SoundDistance;
+		Audio->SetSound(Sound);
+		Audio->Play();
+	}
+	else if (!bOn && Audio->IsPlaying())
+	{
+		Audio->Stop();
+	}
 }
 
 void ADPMissionPlacement::EndPlay(const EEndPlayReason::Type EndPlayReason)

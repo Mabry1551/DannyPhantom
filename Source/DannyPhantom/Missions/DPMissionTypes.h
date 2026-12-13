@@ -43,6 +43,10 @@ struct FDPObjective
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
 	FName TargetTag;
 
+	/** Overshadow: while this step is current, actors with this tag can be overshadowed; doing so reports a Custom event with this tag. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	FName AllowOvershadowTag;
+
 	/** How many events are needed (e.g. ghosts to defeat). 0 for DefeatGhosts = the whole wave. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective", meta = (ClampMin = "0"))
 	int32 Count = 1;
@@ -58,9 +62,41 @@ struct FDPObjective
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
 	FName DialogueOnComplete;
 
+	/** Secret Rule Off: during this step nobody "catches" Danny changing form (use where the story needs him to change in front of people). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	bool bSecretRuleOff = false;
+
+	/** No Driving: the car cannot be used during this step (a step that is meant to be walked or flown). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	bool bNoDriving = false;
+
+	/** When this step is done, open this map and carry on with the next step there (None = stay in this map). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective|Travel")
+	FName OpenMapOnComplete;
+
+	/** After that map has opened, the player is put at the actor with this tag. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective|Travel")
+	FName OpenMapArrivalTag;
+
+	/** This step happens at night: the sky and sun go dark and the street lamps come on. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective|World")
+	bool bNight = false;
+
+	/** At night: the street lamps go out one after another when this step begins. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective|World")
+	bool bLampsOut = false;
+
+	/** The hunter is on Danny's trail: the Tracked meter fills while he is a ghost outdoors. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective|World")
+	bool bTracked = false;
+
 	/** A game tip shown in a box at the top of the screen when this objective is done (empty for none). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective", meta = (MultiLine = true))
 	FText TipOnComplete;
+
+	/** A dark full-screen card with this line ("The next day") shown for a few seconds as the step begins. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	FText TimeCard;
 
 	/** Powers unlocked when this objective is done (e.g. the transformation). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
@@ -155,6 +191,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission|Rewards", meta = (ClampMin = "0"))
 	int32 RewardUpgradePoints = 0;
+
+	/** Money paid when the mission is finished. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission|Rewards", meta = (ClampMin = "0"))
+	int32 RewardMoney = 0;
 
 	/** Started automatically when this mission ends (optional). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Mission")

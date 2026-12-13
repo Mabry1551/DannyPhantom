@@ -1,4 +1,9 @@
 #include "Missions/DPMissionSubsystem.h"
+
+#include "MovieScene.h"
+#include "Audio/SndGameSound.h"
+
+#include "Economy/EcoWalletSubsystem.h"
 #include "Core/DPPowerLibrary.h"
 #include "Blueprint/UserWidget.h"
 
@@ -9,7 +14,10 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Core/DPSecretSubsystem.h"
 #include "Kismet/GameplayStatics.h"
+#include "Combat/DPCombatSubsystem.h"
 #include "Missions/DPDialogueSubsystem.h"
 #include "Missions/DPInteractableComponent.h"
 #include "Missions/DPMissionActors.h"
@@ -109,6 +117,7 @@ void UDPMissionSubsystem::QuickSave()
 	{
 		return;
 	}
+	UGameSoundLibrary::PlayGameSound(this, TEXT("Checkpoint"));
 	if (UDPProgressSubsystem* Progress = GetGameInstance()->GetSubsystem<UDPProgressSubsystem>())
 	{
 		Progress->SetCheckpoint(ActiveMission ? FSoftObjectPath(ActiveMission) : FSoftObjectPath(), ActiveMission ? ObjectiveIndex : -1);
@@ -240,11 +249,19 @@ void UDPMissionSubsystem::BeginObjective(int32 Index)
 	bObjectiveDone = false;
 	const FDPObjective& Objective = ActiveMission->Objectives[Index];
 	UE_LOG(LogDannyPhantom, Log, TEXT("Objective %d: %s"), Index, *Objective.Text.ToString());
+	if (!Objective.TimeCard.IsEmpty() && !bResuming)
+	{
+		ShowTimeCard(Objective.TimeCard);
+	}
 	CallOnPlayer(Objective.CallOnPlayerOnStart);
 	if (Objective.StartFollowing.Num() > 0 || Objective.StopFollowing.Num() > 0)
 	{
 		for (EDPCompanion C : Objective.StopFollowing) { StoryFollowers.Remove(C); }
 		for (EDPCompanion C : Objective.StartFollowing) { StoryFollowers.Add(C); }
+		if (bResuming && Objective.StopFollowing.Num() > 0)
+		{
+			FriendsLeftAt = FPlatformTime::Seconds();      // after a reload they set off again, so their walk can still be seen
+		}
 		ApplyFollowers();
 	}
 	RefreshHud();
@@ -318,6 +335,30 @@ void UDPMissionSubsystem::ReportWaveCleared(FName WaveTag)
 	}
 }
 
+bool UDPMissionSubsystem::RewindToObjective(EDPObjectiveType Type, FName Tag)
+{
+	if (!ActiveMission)
+	{
+		return false;
+	}
+	for (int32 i = FMath::Min(ObjectiveIndex, ActiveMission->Objectives.Num()) - 1; i >= 0; --i)
+	{
+		const FDPObjective& O = ActiveMission->Objectives[i];
+		if (O.Type == Type && O.TargetTag == Tag)
+		{
+			if (UDPDialogueSubsystem* Dialogue = GetGameInstance()->GetSubsystem<UDPDialogueSubsystem>())
+			{
+				AfterDialogue = nullptr;
+				Dialogue->StopDialogue();
+			}
+			UE_LOG(LogDannyPhantom, Log, TEXT("Rewinding %s to step %d"), *ActiveMission->MissionId.ToString(), i);
+			BeginObjective(i);
+			return true;
+		}
+	}
+	return false;
+}
+
 void UDPMissionSubsystem::SkipObjective()
 {
 	if (TrySkipCutscene())
@@ -343,6 +384,7 @@ void UDPMissionSubsystem::CompleteObjective()
 	}
 	bObjectiveDone = true;
 	GetGameInstance()->GetTimerManager().ClearTimer(WaitTimer);
+	if (!ActiveMission->Objectives[ObjectiveIndex].Text.IsEmpty()) { UGameSoundLibrary::PlayGameSound(this, TEXT("ObjectiveComplete")); }
 	const FDPObjective Objective = ActiveMission->Objectives[ObjectiveIndex];
 	if (Objective.Type != EDPObjectiveType::Cutscene)
 	{
@@ -351,7 +393,19 @@ void UDPMissionSubsystem::CompleteObjective()
 	if (UDPProgressSubsystem* Progress = GetGameInstance()->GetSubsystem<UDPProgressSubsystem>())
 	{
 		for (EDPPower Power : Objective.UnlockPowers) { Progress->UnlockPower(Power); }
-		for (const FName& Flag : Objective.SetStoryFlags) { Progress->SetStoryFlag(Flag); }
+		for (const FName& Flag : Objective.SetStoryFlags)
+		{
+			Progress->SetStoryFlag(Flag);
+			const FString Name = Flag.ToString();
+			if (Name.StartsWith(TEXT("Flash_")))
+			{
+				// a little stage effect: Danny glows this colour for a moment
+				const FLinearColor Colour = Name.EndsWith(TEXT("Orange")) ? FLinearColor(1.f, 0.4f, 0.05f) : Name.EndsWith(TEXT("Pink")) ? FLinearColor(1.f, 0.2f, 0.75f) : Name.EndsWith(TEXT("Blue")) ? FLinearColor(0.2f, 0.5f, 1.f) : FLinearColor(1.f, 1.f, 1.f);
+				APlayerController* FlashPC = GetGameInstance()->GetFirstLocalPlayerController();
+				UDPCombatSubsystem* Combat = FlashPC ? UDPCombatSubsystem::Get(FlashPC) : nullptr;
+				if (Combat && FlashPC->GetPawn()) { Combat->Flash(FlashPC->GetPawn(), Colour, 1.4f); }
+			}
+		}
 	}
 	CallOnPlayer(Objective.CallOnPlayerOnComplete);
 	if (!Objective.TipOnComplete.IsEmpty() && !bResuming)
@@ -361,7 +415,22 @@ void UDPMissionSubsystem::CompleteObjective()
 	PlayerSyncRuns = 3;
 	SyncPlayerWithProgress();
 	const int32 Next = ObjectiveIndex + 1;
-	PlayThen(Objective.DialogueOnComplete, [this, Next]() { BeginObjective(Next); });
+	const FName OpenMap = Objective.OpenMapOnComplete;
+	const FName Arrive = Objective.OpenMapArrivalTag;
+	PlayThen(Objective.DialogueOnComplete, [this, Next, OpenMap, Arrive]()
+	{
+		if (!OpenMap.IsNone() && !IsInMap(OpenMap) && ActiveMission && ActiveMission->Objectives.IsValidIndex(Next))
+		{
+			// the story moves to another place: open it, then begin the next step there
+			TravelNextIndex = Next;
+			TravelArrivalTag = Arrive;
+			RequestGameInputAfterLoad();
+			UE_LOG(LogDannyPhantom, Log, TEXT("Mission step travels to %s"), *OpenMap.ToString());
+			UGameplayStatics::OpenLevel(GetGameInstance()->GetFirstLocalPlayerController(), OpenMap);
+			return;
+		}
+		BeginObjective(Next);
+	});
 }
 
 void UDPMissionSubsystem::FinishMission()
@@ -372,6 +441,7 @@ void UDPMissionSubsystem::FinishMission()
 		return;
 	}
 	UE_LOG(LogDannyPhantom, Log, TEXT("Mission complete: %s"), *Mission->MissionId.ToString());
+	UGameSoundLibrary::PlayGameSound(this, TEXT("MissionComplete"));
 	auto Wrapup = [this, Mission]()
 	{
 		if (UDPProgressSubsystem* Progress = GetGameInstance()->GetSubsystem<UDPProgressSubsystem>())
@@ -382,6 +452,10 @@ void UDPMissionSubsystem::FinishMission()
 			for (EDPZone Zone : Mission->LiberateZones) { Progress->LiberateZone(Zone); }
 			for (const FName& Flag : Mission->RewardStoryFlags) { Progress->SetStoryFlag(Flag); }
 			Progress->AddUpgradePoints(Mission->RewardUpgradePoints);
+			if (UEcoWalletSubsystem* Wallet = GetGameInstance()->GetSubsystem<UEcoWalletSubsystem>())
+			{
+				Wallet->AddMoney(Mission->RewardMoney, NSLOCTEXT("DP", "MoneyMission", "Mission complete"));
+			}
 			Progress->CompleteMission(Mission->MissionId);
 			Progress->SaveProgress();
 		}
@@ -472,9 +546,68 @@ void UDPMissionSubsystem::SyncPlayerWithProgress()
 	}
 }
 
+void UDPMissionSubsystem::ArriveAndContinue()
+{
+	const int32 Index = TravelNextIndex;
+	TravelNextIndex = -1;
+	if (Index >= 0 && ActiveMission)
+	{
+		TeleportPlayerToTag(TravelArrivalTag);
+		const FName Spot = TravelArrivalTag;
+		if (!Spot.IsNone())
+		{
+			for (const float Later : { 0.8f, 2.0f })
+			{
+				FTimerHandle Again;
+				GetGameInstance()->GetTimerManager().SetTimer(Again, FTimerDelegate::CreateWeakLambda(this, [this, Spot]()
+				{
+					const APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
+					const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+					if (!Pawn || !Pawn->GetWorld())
+					{
+						return;
+					}
+					for (TActorIterator<AActor> It(Pawn->GetWorld()); It; ++It)
+					{
+						if (It->ActorHasTag(Spot))
+						{
+							if (FVector::Dist(Pawn->GetActorLocation(), It->GetActorLocation()) > 300.f && !bCutsceneActive) { TeleportPlayerToTag(Spot); }
+							break;
+						}
+					}
+				}), Later, false);
+			}
+		}
+		BeginObjective(Index);
+	}
+}
+
+void UDPMissionSubsystem::SetBossBar(const FText& Name, float Fraction, int32 PipsLit, int32 PipsTotal)
+{
+	if (UDPMissionHudWidget* Widget = EnsureHud()) { Widget->SetBossBar(Name, Fraction, PipsLit, PipsTotal); }
+}
+
+void UDPMissionSubsystem::SetGhostSense(float AngleDegrees, float Strength)
+{
+	if (UDPMissionHudWidget* Widget = EnsureHud()) { Widget->SetGhostSense(AngleDegrees, Strength); }
+}
+
+void UDPMissionSubsystem::SetTracked(float Fraction)
+{
+	if (UDPMissionHudWidget* Widget = EnsureHud()) { Widget->SetTracked(Fraction); }
+}
+
 void UDPMissionSubsystem::HandlePostLoadMap(UWorld* World)
 {
-	Hud = nullptr;
+	// the new level's actors may already have made the HUD while beginning play: keep that one, or its text stays on screen twice
+	if (Hud && Hud->GetWorld() != World)
+	{
+		Hud = nullptr;
+	}
+	if (TravelNextIndex >= 0 && ActiveMission)
+	{
+		GetGameInstance()->GetTimerManager().SetTimer(TravelTimer, FTimerDelegate::CreateUObject(this, &UDPMissionSubsystem::ArriveAndContinue), 1.2f, false);
+	}
 	if (bGameInputAfterLoad)
 	{
 		bGameInputAfterLoad = false;
@@ -588,7 +721,29 @@ void UDPMissionSubsystem::ApplyFollowers()
 			Found->SetFollowPlayer(false);
 			if (Found->bSpawnedFollower)
 			{
-				Found->Destroy();
+				// say goodbye by walking out of the door, when this level has one marked; otherwise just go
+				if (!bResuming) { FriendsLeftAt = FPlatformTime::Seconds(); }
+				bool bDoor = false;
+				for (TActorIterator<AActor> It(World); It && !bDoor; ++It) { bDoor = It->ActorHasTag(TEXT("DP_WayOut")); }
+				if (bDoor && !bResuming)
+				{
+					const FVector P = Pawn->GetActorLocation();
+					const FVector F = Found->GetActorLocation();
+					if (FVector::Dist2D(P, F) > 700.f || FMath::Abs(P.Z - F.Z) > 150.f || Found->IsHidden())
+					{
+						const FVector Beside = P - Pawn->GetActorForwardVector() * 150.f + Pawn->GetActorRightVector() * (C == EDPCompanion::Sam ? -110.f : 110.f);
+						Found->SetActorHiddenInGame(false);
+						Found->TeleportTo(Beside, Pawn->GetActorRotation(), false, true);
+						UE_LOG(LogDannyPhantom, Log, TEXT("%s was out of sight: brought beside Danny to say goodbye"), *UEnum::GetValueAsString(C));
+					}
+					Found->LeaveToTag = TEXT("DP_WayOut");
+					Found->Leave();
+					Found->GetCharacterMovement()->MaxWalkSpeed = 260.f;
+				}
+				else
+				{
+					Found->Destroy();
+				}
 			}
 		}
 	}
@@ -613,8 +768,9 @@ UDPMissionHudWidget* UDPMissionSubsystem::EnsureHud()
 	{
 		return nullptr;
 	}
-	if (!Hud || Hud->GetOwningPlayer() != PC)
+	if (!Hud || Hud->GetOwningPlayer() != PC || Hud->GetWorld() != PC->GetWorld())
 	{
+		if (Hud && Hud->IsInViewport() && Hud->GetWorld() == PC->GetWorld()) { Hud->RemoveFromParent(); }      // never two on screen
 		Hud = CreateWidget<UDPMissionHudWidget>(PC, UDPMissionHudWidget::StaticClass());
 	}
 	if (Hud && !Hud->IsInViewport())
@@ -661,6 +817,48 @@ void UDPMissionSubsystem::SetSkipKeyLabel(const FText& Label)
 		{
 			Widget->SetSkipKey(SkipKeyLabel);
 		}
+	}
+}
+
+void UDPMissionSubsystem::ShowZoneBanner(const FText& Name, const FText& State, FLinearColor Colour)
+{
+	if (UDPMissionHudWidget* Widget = EnsureHud()) { Widget->ShowZoneBanner(Name, State, Colour); }
+}
+
+void UDPMissionSubsystem::ShowTimeCard(const FText& Line, float Seconds)
+{
+	if (UDPMissionHudWidget* Widget = EnsureHud()) { Widget->ShowTimeCard(Line, Seconds); }
+}
+
+void UDPMissionSubsystem::ShowCallout(const FText& Big, const FText& Small, FLinearColor Colour)
+{
+	if (UDPMissionHudWidget* Widget = EnsureHud())
+	{
+		Widget->SetCallout(Big, Small, Colour);
+	}
+}
+
+void UDPMissionSubsystem::ShowReputationNote(const FText& Line, bool bUp)
+{
+	if (UDPMissionHudWidget* Widget = EnsureHud())
+	{
+		Widget->SetReputationNote(Line, bUp);
+	}
+}
+
+void UDPMissionSubsystem::ShowCaught(const FText& Title, const FText& Line)
+{
+	if (UDPMissionHudWidget* Widget = EnsureHud())
+	{
+		Widget->SetCaught(Title, Line);
+	}
+}
+
+void UDPMissionSubsystem::SetHudMoney(int32 Amount, int32 Change, const FText& Reason)
+{
+	if (Hud && Hud->IsInViewport())
+	{
+		Hud->SetMoney(Amount, Change, Reason);
 	}
 }
 
@@ -714,6 +912,23 @@ void UDPMissionSubsystem::StartCutscene(const FDPObjective& Objective)
 		}
 	}
 	ULevelSequence* Sequence = Objective.Cutscene.LoadSynchronous();
+	// a scene that brings its own copy of a character (a spawnable named e.g. "Jack") hides the placed one tagged DP_Jack
+	if (World && Sequence && Sequence->GetMovieScene())
+	{
+		UMovieScene* Scene = Sequence->GetMovieScene();
+		for (int32 i = 0; i < Scene->GetSpawnableCount(); ++i)
+		{
+			const FName Tag(*(TEXT("DP_") + Scene->GetSpawnable(i).GetName()));
+			for (TActorIterator<AActor> It(World); It; ++It)
+			{
+				if (!It->IsHidden() && It->ActorHasTag(Tag))
+				{
+					It->SetActorHiddenInGame(true);
+					CutsceneHidden.Add(*It);
+				}
+			}
+		}
+	}
 	float Seconds = 0.f;
 	if (World && Sequence)
 	{
@@ -864,6 +1079,7 @@ void UDPMissionSubsystem::CallOnPlayer(FName FunctionName)
 	{
 		return;
 	}
+	UDPSecretSubsystem::AllowChange(GetGameInstance()->GetFirstLocalPlayerController(), 3.f);      // the story may be changing his form: nobody is caught for it
 	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
 	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
 	if (!Pawn)

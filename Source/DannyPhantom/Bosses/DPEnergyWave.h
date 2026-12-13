@@ -64,6 +64,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave")
 	FName DamageEvent = TEXT("Damage Medium");
 
+	/** Row of the balance table (/Game/Balance/DT_Attacks) that says how much this wave hurts. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave")
+	FName AttackName = TEXT("EmberWave");
+
 	/** Danny's shield stops the wave, but the wave breaks the shield and it cannot be raised again for this long. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wave")
 	float ShieldBreakCooldown = 4.f;

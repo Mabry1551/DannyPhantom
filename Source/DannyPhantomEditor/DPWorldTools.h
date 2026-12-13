@@ -26,6 +26,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
 	static int32 SetNiagaraUserColours(class UNiagaraSystem* System, FLinearColor Colour);
 
+	/** Sets the material on every sprite and ribbon renderer of a Niagara system, recompiles it and marks it to save. Returns how many were set. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static int32 SetNiagaraRendererMaterial(class UNiagaraSystem* System, class UMaterialInterface* Material);
+
 	/** The Level Blueprint of the map open in the editor. */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
 	static class UBlueprint* GetLevelBlueprint();

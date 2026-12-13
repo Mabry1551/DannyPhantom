@@ -113,6 +113,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Bus Stop")
 	bool IsBusComing() const { return Phase != 0; }
 
+	/**
+	 * The bus comes, these people get on (they are hidden) and it drives off, with no camera change and no level change.
+	 * If the player uses the stop while this is happening, the same bus takes the player too. False if a bus is already here.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Bus Stop")
+	bool RunBusForPassengers(const TArray<AActor*>& Passengers);
+
 	virtual void Tick(float DeltaSeconds) override;
 
 protected:
@@ -130,4 +137,7 @@ private:
 	float PhaseTime = 0.f;
 	bool bFadeStarted = false;
 	TWeakObjectPtr<APawn> Rider;
+	/** True while the bus is here for other passengers only (no player on board). */
+	bool bPassengerRun = false;
+	TArray<TWeakObjectPtr<AActor>> WaitingPassengers;
 };

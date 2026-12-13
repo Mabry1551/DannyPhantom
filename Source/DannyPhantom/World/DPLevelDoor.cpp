@@ -1,4 +1,5 @@
 #include "World/DPLevelDoor.h"
+#include "Audio/SndGameSound.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
@@ -8,9 +9,23 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Core/DPProgressSubsystem.h"
+#include "HAL/IConsoleManager.h"
+#include "Missions/DPDialogueSubsystem.h"
 #include "Missions/DPInteractableComponent.h"
 #include "TimerManager.h"
 #include "UObject/UnrealType.h"
+
+// Test command for the Ops Center hatch until the mission that opens it exists.
+static FAutoConsoleCommandWithWorld GDPUnlockOpsCenter(TEXT("DP.UnlockOpsCenter"), TEXT("Sets the story flag OpsCenterUnlocked, which opens the hatch to the Fenton Works Ops Center."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+	{
+		if (UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(World))
+		{
+			Progress->SetStoryFlag(TEXT("OpsCenterUnlocked"));
+			UE_LOG(LogDannyPhantom, Log, TEXT("Ops Center unlocked (test command)"));
+		}
+	}));
 
 ADPLevelDoor::ADPLevelDoor()
 {
@@ -26,11 +41,32 @@ void ADPLevelDoor::BeginPlay()
 {
 	Super::BeginPlay();
 	Interactable->OnInteracted.AddDynamic(this, &ADPLevelDoor::HandleInteracted);
+	if (!RequiredStoryFlag.IsNone())
+	{
+		OpenPrompt = Interactable->PromptText;
+		RefreshPrompt();
+		GetWorldTimerManager().SetTimer(PromptTimer, this, &ADPLevelDoor::RefreshPrompt, 1.f, true);
+	}
 	if (ReplacesZone)
 	{
 		ReplacesZone->SetActorEnableCollision(false);
 		ReplacesZone->SetActorHiddenInGame(true);
 	}
+}
+
+bool ADPLevelDoor::IsLocked() const
+{
+	if (RequiredStoryFlag.IsNone())
+	{
+		return false;
+	}
+	const UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(this);
+	return !(Progress && Progress->HasStoryFlag(RequiredStoryFlag));
+}
+
+void ADPLevelDoor::RefreshPrompt()
+{
+	Interactable->PromptText = IsLocked() ? LockedPrompt : OpenPrompt;
 }
 
 void ADPLevelDoor::HandleInteracted(AActor* Interactor)
@@ -39,7 +75,16 @@ void ADPLevelDoor::HandleInteracted(AActor* Interactor)
 	{
 		return;
 	}
+	if (IsLocked())
+	{
+		if (UGameInstance* GI = GetGameInstance())
+		{
+			if (!LockedDialogue.IsNone()) { GI->GetSubsystem<UDPDialogueSubsystem>()->PlayDialogue(LockedDialogue); }
+		}
+		return;
+	}
 	bUsed = true;
+	UGameSoundLibrary::PlayGameSound(this, TEXT("DoorChange"));
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 	{
 		if (APawn* Pawn = PC->GetPawn())

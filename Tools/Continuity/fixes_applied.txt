@@ -1,0 +1,18 @@
+M10: van step sets M10_VanLeft: True | last morning sets M10_Morning2: True
+Fenton Works: M10 Jack and Maddie no longer count as 'gone' (they inherited the M2 parents-left flag); M10 Jack now M10 only
+Fenton Works: Dad's lab spot moved down onto the lab floor at (9893, -1736, -316)
+Fenton Works: routine Dad now home in M9, M11, M12 too (steps aside only in M3-M5 and M10); the car-keys talk follows him
+Fenton Works: the fridge-invitation look stops once the last morning starts (no double prompt with 'Read the invitation')
+Fenton Works: removed my unused 'M10 Portal' talk point (its step was cut when Skulker escapes)
+Fenton Works saved: True
+Casper High: shown only during the dance/concert (M5), out of sight otherwise: ['M5 Speaker Stack 1', 'M5 Speaker Stack 2', 'M5 Speaker Stack 3', 'M5 Punch Table', 'M5 Punch Bowl']
+Casper High: M11 Tucker walks off at the end instead of vanishing
+Casper High saved: True
+Nasty Burger: M9 Sam and Tucker walk off when M9 ends instead of vanishing
+Nasty Burger: removed my retired Lunch Lady stand-in wave (no step used it)
+Nasty Burger saved: True
+Open world: park loudspeakers shown only during the park concert (M8): ['M8 Loudspeaker 1', 'M8 Loudspeaker 2', 'M8 Loudspeaker 3']
+Open world: the yard's stakeout van and Dad appear from the van ride (step 16), not all day
+Open world: Dad now stands by the family van at the house during M10 ('Dad is waiting by the van'), gone once the van leaves
+Open world: removed my retired Skulker stand-in wave (no step used it)
+Open world saved: True

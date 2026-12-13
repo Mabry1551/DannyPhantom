@@ -40,6 +40,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Powers", meta = (WorldContext = "WorldContextObject"))
 	static FVector GetAimDirection(const UObject* WorldContextObject);
 
+	/** The line of sight through the crosshair: through the attack-mode crosshair picture where it really is on screen, otherwise the screen centre. */
+	static bool GetReticleRay(const APawn* Pawn, FVector& Origin, FVector& Direction);
+
+	/** The middle of an actor's body (not its feet or pivot): what a locked-on shot should hit. */
+	static FVector GetAimPointOn(const AActor* Target);
+
 	/** The same aim as Get Aim Direction, as a rotation (for spawning shots). While locked on, both point at the locked target. */
 	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Powers", meta = (WorldContext = "WorldContextObject"))
 	static FRotator GetAimRotation(const UObject* WorldContextObject);

@@ -6,6 +6,7 @@ eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 FPS = 30
 MESH_YAW = -90.0
 AWAY = (0.0, 0.0, -20000.0)      # where things wait while they are off screen
+SENSOR_H, SENSOR_W = 13.365, 23.76   # the cine camera's default film back, mm
 
 def look(frm, to):
     d = [to[i] - frm[i] for i in range(3)]
@@ -32,6 +33,7 @@ class Scene:
             seq = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.LevelSequence, unreal.LevelSequenceFactoryNew())
         seq.set_display_rate(unreal.FrameRate(FPS, 1)); seq.set_playback_start_seconds(0.0); seq.set_playback_end_seconds(length)
         self.seq = seq
+        self.scales = {}       # person scale by binding name: a transform track must carry it, or the track's default scale of 1 wins
 
     def F(self, t): return unreal.FrameNumber(int(round(t * FPS)))
 
@@ -42,6 +44,7 @@ class Scene:
         for t, x, y, z, yaw, pitch in keys:
             for i, v in enumerate((x, y, z, 0.0, pitch, yaw)):
                 ch[i].add_key(self.F(t), v, 0.0, unreal.MovieSceneTimeUnit.DISPLAY_RATE, unreal.MovieSceneKeyInterpolation.LINEAR)
+        if scale is None: scale = self.scales.get(str(binding.get_display_name()))
         if scale is not None:
             sc = scale if isinstance(scale, (tuple, list)) else (scale, scale, scale)
             for i in (6, 7, 8): ch[i].set_default(sc[i - 6])
@@ -91,8 +94,12 @@ class Scene:
         self.spawn_track(b); self.transform(b, keys)
         return b
 
-    def shot(self, label, pos, target, t0, t1, focal, pos2=None):
-        """A camera looking at a target, optionally drifting to pos2. Reports anything in the way."""
+    def shot(self, label, pos, target, t0, t1, focal, pos2=None, min_view=170.0):
+        """A camera looking at a target, optionally drifting to pos2. Reports anything in the way.
+        The lens is widened if needed so at least min_view cm of height is in frame at the target (about waist to above
+        the head for a person); the default film back is 13.365 mm tall, so a long lens up close only sees a face."""
+        d = min(math.dist(pos, target), math.dist(pos2 or pos, target))
+        focal = max(12.0, min(focal, d * SENSOR_H / max(min_view, 1.0)))
         hit = blocked(pos, target)
         if hit: print("  CHECK %s: view from %s to %s passes through %s" % (label, tuple(round(v) for v in pos), tuple(round(v) for v in target), hit))
         p2 = pos2 or pos
@@ -108,7 +115,7 @@ class Scene:
         tmp = eas.spawn_actor_from_class(unreal.SkeletalMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
         tmp.skeletal_mesh_component.set_skeletal_mesh_asset(eal.load_asset(mesh_path)); tmp.set_actor_scale3d(unreal.Vector(scale, scale, scale))
         b = self.seq.add_spawnable_from_instance(tmp); eas.destroy_actor(tmp)
-        b.set_display_name(label); self.spawn_track(b)
+        b.set_display_name(label); self.spawn_track(b); self.scales[label] = scale
         return b
 
     def prop(self, label, shape, material_path):

@@ -37,6 +37,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Danny Phantom|Thermos")
 	float PortalDistance = 900.f;
 
+	/** Money for each ordinary ghost, and each named ghost, emptied out at the portal. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Thermos")
+	int32 PortalPayPerGhost = 15;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Thermos")
+	int32 PortalPayPerBoss = 60;
+
 	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Thermos")
 	int32 GetHeldCount() const { return Held.Num(); }
 
@@ -68,6 +75,9 @@ private:
 
 	UPROPERTY()
 	TArray<TSubclassOf<APawn>> Held;
+
+	/** How many of the held ghosts were named ghosts (bosses): they pay more at the portal. */
+	int32 HeldBosses = 0;
 
 	TSet<TWeakObjectPtr<AActor>> Watched;
 	TMap<TWeakObjectPtr<AActor>, double> BossFullHealth;

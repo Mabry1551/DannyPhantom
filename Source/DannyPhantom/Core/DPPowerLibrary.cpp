@@ -1,5 +1,10 @@
 #include "Core/DPPowerLibrary.h"
 
+#include "Blueprint/SlateBlueprintLibrary.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Widget.h"
+
 #include "Core/DPProgressSubsystem.h"
 #include "Core/DPThermosSubsystem.h"
 #include "HAL/IConsoleManager.h"
@@ -106,6 +111,48 @@ void UDPPowerLibrary::ApplyPowerLocksToWidget(UUserWidget* Widget)
 	}
 }
 
+bool UDPPowerLibrary::GetReticleRay(const APawn* Pawn, FVector& Origin, FVector& Direction)
+{
+	const APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	if (!PC || !PC->PlayerCameraManager)
+	{
+		return false;
+	}
+	Origin = PC->PlayerCameraManager->GetCameraLocation();
+	Direction = PC->PlayerCameraManager->GetCameraRotation().Vector();
+	// the crosshair is a picture in the player's attack-mode widget; if it is on screen, look through its real position
+	const FObjectProperty* Prop = FindFProperty<FObjectProperty>(Pawn->GetClass(), TEXT("WBAttackModeREF"));
+	const UUserWidget* Widget = Prop ? Cast<UUserWidget>(Prop->GetObjectPropertyValue_InContainer(Pawn)) : nullptr;
+	const UWidget* Cross = (Widget && Widget->IsInViewport() && Widget->WidgetTree) ? Widget->WidgetTree->FindWidget(TEXT("CrossHair")) : nullptr;
+	if (Cross && Cross->IsVisible())
+	{
+		const FGeometry& G = Cross->GetCachedGeometry();
+		if (G.GetLocalSize().X > 1.f && G.GetLocalSize().Y > 1.f)
+		{
+			FVector2D Pixel, InViewport;
+			USlateBlueprintLibrary::LocalToViewport(Pawn->GetWorld(), G, G.GetLocalSize() * 0.5f, Pixel, InViewport);
+			FVector O, Dir;
+			if (PC->DeprojectScreenPositionToWorld(Pixel.X, Pixel.Y, O, Dir))
+			{
+				Origin = O;
+				Direction = Dir;
+			}
+		}
+	}
+	return true;
+}
+
+FVector UDPPowerLibrary::GetAimPointOn(const AActor* Target)
+{
+	if (!Target)
+	{
+		return FVector::ZeroVector;
+	}
+	FVector Centre, Extent;
+	Target->GetActorBounds(true, Centre, Extent);
+	return Extent.IsNearlyZero() ? Target->GetActorLocation() : Centre;
+}
+
 FVector UDPPowerLibrary::GetAimDirection(const UObject* WorldContextObject)
 {
 	const APawn* Pawn = Cast<APawn>(WorldContextObject);
@@ -118,8 +165,9 @@ FVector UDPPowerLibrary::GetAimDirection(const UObject* WorldContextObject)
 	{
 		return Pawn->GetActorForwardVector();
 	}
-	const FVector CamLoc = PC->PlayerCameraManager->GetCameraLocation();
-	const FVector CamDir = PC->PlayerCameraManager->GetCameraRotation().Vector();
+	FVector CamLoc = PC->PlayerCameraManager->GetCameraLocation();
+	FVector CamDir = PC->PlayerCameraManager->GetCameraRotation().Vector();
+	GetReticleRay(Pawn, CamLoc, CamDir);
 	FVector Hand = Pawn->GetActorLocation();
 	if (const ACharacter* Character = Cast<ACharacter>(Pawn))
 	{
@@ -136,7 +184,7 @@ FVector UDPPowerLibrary::GetAimDirection(const UObject* WorldContextObject)
 		const AActor* Target = (Locked && TargetProp && Locked->GetPropertyValue_InContainer(Pawn)) ? Cast<AActor>(TargetProp->GetObjectPropertyValue_InContainer(Pawn)) : nullptr;
 		if (IsValid(Target))
 		{
-			const FVector ToTarget = (Target->GetActorLocation() - Hand).GetSafeNormal();
+			const FVector ToTarget = (GetAimPointOn(Target) - Hand).GetSafeNormal();
 			if (!ToTarget.IsNearlyZero())
 			{
 				return ToTarget;

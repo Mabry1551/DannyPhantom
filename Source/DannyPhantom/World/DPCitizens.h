@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Reputation/RepTypes.h"
 #include "DPCitizens.generated.h"
 
 class ADPCitizenPath;
@@ -10,6 +11,12 @@ class UCapsuleComponent;
 class USkeletalMesh;
 class USkeletalMeshComponent;
 class USplineComponent;
+
+/**
+ * Sideways shift (from the route) that takes a walker round Blocker when he stands in the way, on the side with room;
+ * eases back to the route once he is passed. bMustWait comes back true when both sides are shut and he is right ahead.
+ */
+DANNYPHANTOM_API float DPStepAside(const AActor* Walker, const AActor* Blocker, const FVector& OnRoute, const FVector& Dir, float Dodge, float DeltaSeconds, bool& bMustWait);
 
 /** One townsperson walking along a DPCitizenPath. Spawned by the path; not placed by hand. */
 UCLASS(Blueprintable, NotPlaceable)
@@ -28,22 +35,57 @@ public:
 
 	void Setup(ADPCitizenPath* InPath, float InDistance, int32 InDirection, float InSpeed, float InSide);
 
+	/** Something alarming is close (a car, say): hurry along for a moment. */
+	void Startle(float Seconds) { ScaredFor = FMath::Max(ScaredFor, Seconds); }
+
+	/** Overshadow: walk or stand loop while Danny moves them. */
+	void SetOvershadowPose(bool bMoving);
+
+	/** Overshadow: Danny has left them: a dazed moment, then back to their walk from where they are. */
+	void ReleaseFromOvershadow(const FText& Line);
+
+	/** Something frightening happened here (a car blowing up): everyone awake within Radius screams and runs from it. */
+	static void PanicAt(const UObject* WorldContext, const FVector& Where, float Radius);
+
+	/** Gives this person a "Talk" prompt (as Fenton only) that plays one of these small-talk scenes. */
+	void MakeTalker(const TArray<FName>& Scenes);
+
+	UFUNCTION()
+	void HandleTalk(AActor* Interactor);
+
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
 	void PlayLoop(UAnimationAsset* Anim);
 	void Place(bool bSnapTurn);
+	void Shout(const FText& Line, const FColor& Colour);
+	bool CanSee(const AActor* Who) const;
 
 	TWeakObjectPtr<ADPCitizenPath> Path;
 	float Distance = 0.f;
 	float Speed = 110.f;
 	float Side = 0.f;
+	float Dodge = 0.f;               // stepping round the player, on top of Side
 	int32 Direction = 1;
 	float PauseLeft = 0.f;
 	float NextPause = 10.f;
 	bool bSleeping = false;
 	bool bFled = false;
 	float ScaredFor = 0.f;
+	float TalkLeft = 0.f;
+	float PanicLeft = 0.f;           // running for their life from ghost Danny
+	FVector PanicDir = FVector::ZeroVector;
+	bool bHiding = false;            // ran off: out of sight until he is long gone
+	float ShoutLeft = 0.f;
+	float NextCheer = 0.f;
+	static float LastCheer;          // so only a few nearby people cheer, not the whole street at once
+	ERepReaction Reaction = ERepReaction::Neutral;     // what this person thinks of ghost Danny (refreshed twice a second near him)
+	float ReactionCheck = 0.f;
+	float NextLook = 0.f;            // a wary stare or a glance, now and then
+	float ApproachLeft = 0.f;        // a fan walking up to him
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UTextRenderComponent> ShoutText;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimationAsset> CurrentLoop;
@@ -158,7 +200,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Citizens|Story")
 	float FleeSpeed = 430.f;
 
-	/** They run when they see Danny in ghost form, until the story flag below is set. Crowds that stand still do not react. */
+	/**
+	 * They can be afraid of Danny in ghost form: each runs or keeps their distance by what they think of him (reputation).
+	 * Crowds that stand still never do. Once the story flag below is set nobody here is afraid of him.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Citizens|Story")
 	bool bScaredOfGhosts = true;
 
@@ -169,9 +214,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Citizens|Story")
 	float ScareDistance = 1000.f;
 
+	/** Ghost Danny is about and these people may be afraid of him (whether they are is up to each one). */
 	bool bGhostAbout = false;
+	bool bGhostsWelcome = false;
 
 	/** Worked out a few times a second by the route. */
+	/** Share of the people on this route who can be talked to (0 to 1). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Citizens|Talk", meta = (ClampMin = "0", ClampMax = "1"))
+	float TalkShare = 0.f;
+
+	/** Small-talk dialogue scenes; one is picked each time. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Citizens|Talk")
+	TArray<FName> TalkScenes;
+
 	bool bAwayForStory = false;
 	bool bFleeing = false;
 	FVector FleeGoal = FVector::ZeroVector;

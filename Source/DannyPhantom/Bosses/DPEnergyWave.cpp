@@ -1,4 +1,7 @@
 #include "Bosses/DPEnergyWave.h"
+#include "Audio/SndGameSound.h"
+
+#include "Combat/DPCombatSubsystem.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -123,13 +126,11 @@ void ADPEnergyWave::HandleOverlap(UPrimitiveComponent*, AActor* OtherActor, UPri
 			Progress->StartPowerCooldown(EDPPower::EctoShield, ShieldBreakCooldown);
 		}
 		UE_LOG(LogDannyPhantom, Log, TEXT("Energy wave blocked by the shield; shield broken for %.1f s"), ShieldBreakCooldown);
+		UGameSoundLibrary::PlayGameSound(this, TEXT("ShieldBlock"), OtherActor->GetActorLocation(), true);
 		Destroy();
 		return;
 	}
-	UFunction* Fn = DamageEvent.IsNone() ? nullptr : OtherActor->FindFunction(DamageEvent);
-	if (Fn && Fn->NumParms == 0)
-	{
-		OtherActor->ProcessEvent(Fn, nullptr);
-	}
-	UE_LOG(LogDannyPhantom, Log, TEXT("Energy wave hit the player (%s)"), Fn ? *DamageEvent.ToString() : TEXT("no damage event found"));
+	// the amount comes from the balance table (row EmberWave unless this wave was given another name)
+	const bool bHurt = UDPCombatSubsystem::DealAttack(this, OtherActor, AttackName, this);
+	UE_LOG(LogDannyPhantom, Log, TEXT("Energy wave hit the player (%s, %s)"), *AttackName.ToString(), bHurt ? TEXT("hurt") : TEXT("no damage: safe moment"));
 }

@@ -92,6 +92,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Shield")
 	float ShieldPulsePush = 900.f;
 
+	/** Seconds she stays helpless before she shakes it off and has to be worn down again. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember", meta = (ClampMin = "3"))
+	float CaptureWindow = 10.f;
+
 	/** What she says when Danny turns invisible during the fight. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Fight")
 	FName InvisibleDialogue = TEXT("Ember_Invisible");
@@ -145,6 +149,12 @@ public:
 	/** The thermos only takes her once she is worn down (the capture step). True if she was captured. */
 	bool TryThermosCapture(AActor* Catcher);
 
+	/** The thermos has started pulling her in: the capture will count, and she can no longer recover. */
+	void NotifyCaptureStarted();
+
+	/** Would the thermos take her right now? (asks only; changes nothing) */
+	bool CanThermosCapture(const AActor* Catcher) const;
+
 	UFUNCTION(BlueprintImplementableEvent, Category = "Ember")
 	void OnPhaseChanged(EDPEmberPhase NewPhase);
 
@@ -174,6 +184,22 @@ private:
 	void SendWave();
 	void BackToLoop();
 	void FacePlayer();
+
+	void UpdateLooks();
+	void TickLooks();
+	void Recover();
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UStaticMeshComponent> Bubble;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UStaticMeshComponent>> Sparkles;
+
+	FTimerHandle LooksTimer;
+	FTimerHandle RecoverTimer;
+	float LooksAge = 0.f;
+	bool bRecovered = false;
+	bool bCaptureStarted = false;
 
 	EDPEmberPhase Phase = EDPEmberPhase::Hidden;
 	int32 ShieldHitCount = 0;

@@ -121,7 +121,7 @@ void ADPEmberBoss::UpdatePhase()
 	if (Missions->IsCurrentObjective(EDPObjectiveType::Custom, ShieldPhaseTag)) { SetPhase(EDPEmberPhase::Shielded); }
 	else if (Missions->IsCurrentObjective(EDPObjectiveType::Custom, SpeakerTag)) { SetPhase(EDPEmberPhase::Speakers); }
 	else if (Missions->IsCurrentObjective(EDPObjectiveType::Custom, ExposedPhaseTag)) { SetPhase(EDPEmberPhase::Exposed); }
-	else if (Missions->IsCurrentObjective(EDPObjectiveType::Interact, CaptureTag)) { SetPhase(EDPEmberPhase::Weakened); }
+	else if (Missions->IsCurrentObjective(EDPObjectiveType::Interact, CaptureTag)) { SetPhase(bRecovered ? EDPEmberPhase::Exposed : EDPEmberPhase::Weakened); }
 	else if (Phase == EDPEmberPhase::Hidden || Phase == EDPEmberPhase::Performing) { SetPhase(EDPEmberPhase::Performing); }
 	else if (Phase == EDPEmberPhase::Weakened) { SetPhase(EDPEmberPhase::Hidden); } // captured
 }
@@ -185,7 +185,134 @@ void ADPEmberBoss::SetPhase(EDPEmberPhase NewPhase)
 		GetWorldTimerManager().SetTimer(FireTimer, this, &ADPEmberBoss::Fire, Interval, true, 1.f);
 	}
 	UE_LOG(LogDannyPhantom, Log, TEXT("Ember phase: %s"), *UEnum::GetValueAsString(Phase));
+	UpdateLooks();
 	OnPhaseChanged(Phase);
+}
+
+// The pink bubble while her shield is up, and the sparkles and call-out while she can be captured.
+void ADPEmberBoss::UpdateLooks()
+{
+	UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Bosses/Ember/FX/M_EmberWave.M_EmberWave"));
+	UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (!Bubble && Ball)
+	{
+		Bubble = NewObject<UStaticMeshComponent>(this, TEXT("ShieldBubble"));
+		Bubble->SetupAttachment(GetRootComponent());
+		Bubble->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Bubble->SetCastShadow(false);
+		Bubble->SetStaticMesh(Ball);
+		Bubble->SetRelativeScale3D(FVector(3.4f));
+		// the pink version of the shield material every main ghost's shield is made from
+		UMaterialInterface* ShieldLook = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Powers/Shields/MI_Shield_Ember.MI_Shield_Ember"));
+		if (!ShieldLook) { ShieldLook = Glow; }
+		if (ShieldLook) { Bubble->SetMaterial(0, ShieldLook); Bubble->CreateAndSetMaterialInstanceDynamic(0); }
+		Bubble->RegisterComponent();
+		for (int32 i = 0; i < 6; ++i)
+		{
+			UStaticMeshComponent* S = NewObject<UStaticMeshComponent>(this, *FString::Printf(TEXT("Sparkle%d"), i));
+			S->SetupAttachment(GetRootComponent());
+			S->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			S->SetCastShadow(false);
+			S->SetStaticMesh(Ball);
+			S->SetRelativeScale3D(FVector(0.14f));
+			if (Glow)
+			{
+				S->SetMaterial(0, Glow);
+				if (UMaterialInstanceDynamic* D = S->CreateAndSetMaterialInstanceDynamic(0)) { D->SetVectorParameterValue(TEXT("Colour"), i % 2 ? FLinearColor(1.f, 0.9f, 0.3f) : FLinearColor(1.f, 0.4f, 0.9f)); }
+			}
+			S->RegisterComponent();
+			Sparkles.Add(S);
+		}
+	}
+	const bool bShield = Phase == EDPEmberPhase::Shielded || Phase == EDPEmberPhase::Speakers;
+	const bool bHelpless = Phase == EDPEmberPhase::Weakened;
+	if (Bubble) { Bubble->SetVisibility(bShield); }
+	for (UStaticMeshComponent* S : Sparkles) { if (S) { S->SetVisibility(bHelpless); } }
+	GetWorldTimerManager().ClearTimer(RecoverTimer);
+	if (bShield || bHelpless)
+	{
+		LooksAge = 0.f;
+		GetWorldTimerManager().SetTimer(LooksTimer, this, &ADPEmberBoss::TickLooks, 0.03f, true);
+	}
+	else
+	{
+		GetWorldTimerManager().ClearTimer(LooksTimer);
+	}
+	if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
+	{
+		if (bHelpless)
+		{
+			Missions->ShowCallout(NSLOCTEXT("DP", "CaptureEmber", "CAPTURE EMBER"), NSLOCTEXT("DP", "CaptureEmberHow", "She is dazed - use the Fenton Thermos before she recovers"));
+			GetWorldTimerManager().SetTimer(RecoverTimer, this, &ADPEmberBoss::Recover, CaptureWindow, false);
+		}
+		else
+		{
+			Missions->ShowCallout(FText::GetEmpty(), FText::GetEmpty());
+		}
+	}
+	TickLooks();
+}
+
+void ADPEmberBoss::TickLooks()
+{
+	LooksAge += 0.03f;
+	if (Bubble && Bubble->IsVisible())
+	{
+		// full strength while the loudspeakers feed it; otherwise it thins out as shots get through
+		const float Strength = Phase == EDPEmberPhase::Speakers ? 1.f : FMath::Clamp(1.f - static_cast<float>(ShieldHitCount) / FMath::Max(ShieldHits, 1), 0.f, 1.f);
+		const float Shimmer = 0.9f + 0.1f * FMath::Sin(LooksAge * 5.f);
+		if (UMaterialInstanceDynamic* D = Cast<UMaterialInstanceDynamic>(Bubble->GetMaterial(0)))
+		{
+			const float A = (0.12f + 0.88f * Strength) * Shimmer;
+			const float Bright = 0.45f + 0.55f * A;      // it dims a little as it thins, but stays clearly pink
+			D->SetVectorParameterValue(TEXT("Colour"), FLinearColor(1.f * Bright, 0.18f * Bright, 0.75f * Bright, 1.f));
+			D->SetScalarParameterValue(TEXT("Opacity"), A);
+		}
+	}
+	// a ring of sparkles turning above her head
+	const float HeadZ = GetSimpleCollisionHalfHeight() + 45.f;
+	for (int32 i = 0; i < Sparkles.Num(); ++i)
+	{
+		if (UStaticMeshComponent* S = Sparkles[i])
+		{
+			const float Angle = LooksAge * 3.2f + i * (2.f * PI / FMath::Max(Sparkles.Num(), 1));
+			S->SetRelativeLocation(FVector(FMath::Cos(Angle) * 48.f, FMath::Sin(Angle) * 48.f, HeadZ + FMath::Sin(LooksAge * 4.f + i) * 9.f));
+		}
+	}
+}
+
+// Nobody captured her in time: a burst throws Danny back and she is back in the fight until she is worn down again.
+void ADPEmberBoss::NotifyCaptureStarted()
+{
+	bCaptureStarted = true;
+	GetWorldTimerManager().ClearTimer(RecoverTimer);
+}
+
+void ADPEmberBoss::Recover()
+{
+	if (Phase != EDPEmberPhase::Weakened || bCaptureStarted)
+	{
+		return;
+	}
+	StartPulse(FLinearColor(1.f, 0.12f, 0.75f), 1400.f, false);
+	if (ACharacter* Player = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
+	{
+		const FVector Away = Player->GetActorLocation() - GetActorLocation();
+		if (Away.Size() < 1400.f)
+		{
+			Player->LaunchCharacter(Away.GetSafeNormal2D() * 1300.f + FVector(0.f, 0.f, 420.f), true, true);
+		}
+	}
+	ExposedHitCount = ExposedHits / 2;        // half the work is still done
+	UE_LOG(LogDannyPhantom, Log, TEXT("Ember shook it off: she has to be worn down again"));
+	// the mission goes back to "Finish Ember" too, so its checkpoint no longer says she was beaten
+	UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this);
+	if (!Missions || !Missions->RewindToObjective(EDPObjectiveType::Custom, ExposedPhaseTag))
+	{
+		bRecovered = true;       // no earlier step to go back to: the old in-step recovery
+		SetPhase(EDPEmberPhase::Exposed);
+	}
+	ExposedHitCount = ExposedHits / 2;
 }
 
 void ADPEmberBoss::ReceiveDPHit()
@@ -202,9 +329,7 @@ void ADPEmberBoss::ReceiveDPHit()
 		{
 			// the pulse is ready: it bursts out and eats this shot
 			NextShieldPulse = Now + ShieldPulseInterval;
-			OnShieldHit();
-			Shield->Activate(true);
-			GetWorldTimerManager().SetTimer(ShieldOffTimer, this, &ADPEmberBoss::ShieldOff, 0.9f, false);
+			OnShieldHit();       // (the old red burst effect is no longer shown: the pink bubble and pulse are her shield now)
 			StartPulse(FLinearColor(1.f, 0.12f, 0.75f), ShieldPulseRadius, false);
 			if (ACharacter* Player = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
 			{
@@ -230,7 +355,15 @@ void ADPEmberBoss::ReceiveDPHit()
 	{
 		if (++ExposedHitCount >= ExposedHits)
 		{
-			Missions->ReportObjectiveEvent(EDPObjectiveType::Custom, ExposedPhaseTag, 1);
+			if (bRecovered)
+			{
+				bRecovered = false;                       // the mission is already on its capture step: just drop her again
+				SetPhase(EDPEmberPhase::Weakened);
+			}
+			else
+			{
+				Missions->ReportObjectiveEvent(EDPObjectiveType::Custom, ExposedPhaseTag, 1);
+			}
 		}
 	}
 }
@@ -259,7 +392,10 @@ void ADPEmberBoss::Fire()
 	Params.Owner = this;
 	Params.Instigator = this;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	GetWorld()->SpawnActor<AActor>(FireballClass, Start, Aim, Params);
+	if (AActor* Shot = GetWorld()->SpawnActor<AActor>(FireballClass, Start, Aim, Params))
+	{
+		Shot->Tags.AddUnique(TEXT("Attack:EmberFireball"));       // which row of the balance table this shot uses
+	}
 }
 
 void ADPEmberBoss::Strum()
@@ -408,10 +544,17 @@ void ADPEmberBoss::GrowPulse()
 
 bool ADPEmberBoss::TryThermosCapture(AActor* Catcher)
 {
-	if (Phase != EDPEmberPhase::Weakened || !Capture->CanInteract(Catcher))
+	// once the pull-in has begun it counts, even if a line of dialogue or a call-out got in the way meanwhile
+	if (!bCaptureStarted && (Phase != EDPEmberPhase::Weakened || !Capture->CanInteract(Catcher)))
 	{
 		return false;
 	}
+	bCaptureStarted = false;
 	Capture->Interact(Catcher);
 	return true;
+}
+
+bool ADPEmberBoss::CanThermosCapture(const AActor* Catcher) const
+{
+	return Phase == EDPEmberPhase::Weakened && Capture && Capture->CanInteract(Catcher);
 }

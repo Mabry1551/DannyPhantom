@@ -42,6 +42,11 @@ protected:
 	UFUNCTION()
 	void Refresh(UDPMissionData* Mission);
 
+	/** The engine drops a sound that starts out of earshot, so keep checking and start it when the player is near. */
+	void KeepSoundGoing();
+
+	FTimerHandle SoundTimer;
+
 	FTransform Home;
 	bool bMoved = false;
 };

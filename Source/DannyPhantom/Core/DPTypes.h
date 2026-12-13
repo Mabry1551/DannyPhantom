@@ -1,6 +1,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Economy/EcoTypes.h"
+#include "Outfits/FitTypes.h"
+#include "Reputation/RepTypes.h"
 #include "DPTypes.generated.h"
 
 /** Every power Danny can have. Base powers are upgraded at Fenton Works; zone powers at their zone's station. */
@@ -20,7 +23,8 @@ enum class EDPPower : uint8
 	EctoTeleport,
 	IceBeam,
 	IceSpikes,
-	GhostlyWail
+	GhostlyWail,
+	Overshadow          // unlocked right after Ice Spikes
 };
 
 UENUM(BlueprintType)
@@ -40,7 +44,11 @@ enum class EDPZone : uint8
 	NastyBurgerArea,
 	Subdivision,
 	SamsHouseArea,
-	Beach
+	Beach,
+	// added later; new ones go at the end so old saves keep their meaning
+	Park,
+	FentonWorksArea,
+	EastSide
 };
 
 UENUM(BlueprintType)
@@ -102,6 +110,18 @@ struct FDPProgressData
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
 	int32 CheckpointObjective = -1;
 
+	/** The power in the attack slot, by the power list's own numbering (0 = ecto orb ...); -1 before any pick. */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	int32 OffensivePowerSlot = -1;
+
+	/** The power in the defence slot: 8 invisibility, 9 intangibility, 10 shield. */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	int32 DefensivePowerSlot = 10;
+
+	/** Where each drivable car was last left, by the car's own name. */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	TMap<FName, FTransform> VehicleSpots;
+
 	/** Free-form story flags, e.g. "GameComplete", "JazzKnows". */
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
 	TSet<FName> StoryFlags;
@@ -127,4 +147,16 @@ struct FDPProgressData
 
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
 	TSet<EDPModifier> EnabledModifiers;
+
+	/** Money, money pickups found and shop purchases (owned by the wallet subsystem; copied here when saving). */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	FEcoWalletData Wallet;
+
+	/** The outfit worn in each form (owned by the outfit subsystem; copied here when saving). */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	FFitSaveData Outfits;
+
+	/** What the town, each zone and each person feel about Phantom (owned by the reputation subsystem; copied here when saving). */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category = "Progress")
+	FRepSaveData Reputation;
 };

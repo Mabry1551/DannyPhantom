@@ -7,6 +7,11 @@
 #include "LandscapeSplinesComponent.h"
 #include "UObject/UObjectIterator.h"
 #include "NiagaraSystem.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraEmitterHandle.h"
+#include "NiagaraSpriteRendererProperties.h"
+#include "NiagaraRibbonRendererProperties.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/Level.h"
 #include "Engine/LevelScriptBlueprint.h"
 #include "NiagaraTypes.h"
@@ -93,4 +98,45 @@ UBlueprint* UDPWorldTools::GetLevelBlueprint()
 {
 	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
 	return (World && World->PersistentLevel) ? World->PersistentLevel->GetLevelScriptBlueprint(true) : nullptr;
+}
+
+int32 UDPWorldTools::SetNiagaraRendererMaterial(UNiagaraSystem* System, UMaterialInterface* Material)
+{
+	if (!System || !Material)
+	{
+		return 0;
+	}
+	int32 Count = 0;
+	for (FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+	{
+		FVersionedNiagaraEmitterData* Data = Handle.GetEmitterData();
+		if (!Data)
+		{
+			continue;
+		}
+		for (UNiagaraRendererProperties* R : Data->GetRenderers())
+		{
+			if (UNiagaraSpriteRendererProperties* Sprite = Cast<UNiagaraSpriteRendererProperties>(R))
+			{
+				Sprite->Modify();
+				Sprite->Material = Material;
+				Sprite->PostEditChange();
+				++Count;
+			}
+			else if (UNiagaraRibbonRendererProperties* Ribbon = Cast<UNiagaraRibbonRendererProperties>(R))
+			{
+				Ribbon->Modify();
+				Ribbon->Material = Material;
+				Ribbon->PostEditChange();
+				++Count;
+			}
+		}
+	}
+	if (Count > 0)
+	{
+		System->RequestCompile(false);
+		System->WaitForCompilationComplete();
+		System->MarkPackageDirty();
+	}
+	return Count;
 }

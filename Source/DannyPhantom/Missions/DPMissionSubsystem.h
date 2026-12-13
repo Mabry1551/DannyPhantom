@@ -39,6 +39,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
 	void ReportWaveCleared(FName WaveTag);
 
+	/** Goes back to the most recent earlier step of this type and tag (e.g. a boss shook off the capture: back to the fight).
+	 *  The step begins again, so its checkpoint is saved again. Returns false if there is no such earlier step. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	bool RewindToObjective(EDPObjectiveType Type, FName Tag);
+
 	/** Debug: completes the current objective. */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
 	void SkipObjective();
@@ -54,6 +59,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Missions")
 	int32 GetObjectiveIndex() const { return ObjectiveIndex; }
+
+	/** Seconds since friends who were walking with Danny last said goodbye and left (-1 if they have not). Survives map loads. */
+	double GetSecondsSinceFriendsLeft() const { return FriendsLeftAt < 0.0 ? -1.0 : FPlatformTime::Seconds() - FriendsLeftAt; }
+
+	double FriendsLeftAt = -1.0;
 
 	/** False if no objective is active. */
 	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Missions")
@@ -83,6 +93,28 @@ public:
 	/** A game tip in a box at the top of the screen; goes away on its own. */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
 	void ShowTip(const FText& Tip, float Seconds = 12.f);
+
+	/** A big pulsing line near the top of the screen with a smaller one under it (empty Big hides it). */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	void ShowCallout(const FText& Big, const FText& Small, FLinearColor Colour = FLinearColor(1.f, 0.35f, 0.8f));
+
+	/** A small two-line banner in the bottom-left corner for a few seconds (the zone Danny has walked into). */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	void ShowZoneBanner(const FText& Name, const FText& State, FLinearColor Colour);
+
+	/** A short line above the money for a few seconds with an up or down arrow (how people's feelings about Phantom changed). */
+	void ShowReputationNote(const FText& Line, bool bUp);
+
+	/** A dark full-screen card with one line on it ("The next day"), fading in and out. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	void ShowTimeCard(const FText& Line, float Seconds = 3.f);
+
+	/** Full-screen "caught" notice: dark overlay, a big title and one line under it. Empty title hides it. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	void ShowCaught(const FText& Title, const FText& Line);
+
+	/** Money readout on the HUD. Change is what was just earned (+) or spent (-); 0 just keeps the number right. Never creates the HUD. */
+	void SetHudMoney(int32 Amount, int32 Change, const FText& Reason);
 
 	/** Interact prompt in the HUD (empty to hide). */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
@@ -118,6 +150,21 @@ public:
 
 	/** After the next map loads, make sure the game (not a menu) has the controls. */
 	void RequestGameInputAfterLoad() { bGameInputAfterLoad = true; }
+
+	/** Boss bar at the top of the screen: name, health 0..1 and phase pips. An empty name hides it. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
+	void SetBossBar(const FText& Name, float Fraction, int32 PipsLit = 0, int32 PipsTotal = 0);
+
+	/** Ghost Sense mark: degrees clockwise from straight ahead, and how strong (0 hides it). */
+	void SetGhostSense(float AngleDegrees, float Strength);
+
+	/** Tracked meter, 0..1 (below zero hides it). */
+	void SetTracked(float Fraction);
+
+	void ArriveAndContinue();
+	int32 TravelNextIndex = -1;
+	FName TravelArrivalTag;
+	FTimerHandle TravelTimer;
 
 	/** Name of the key that skips cutscenes, for the on-screen hint. */
 	void SetSkipKeyLabel(const FText& Label);

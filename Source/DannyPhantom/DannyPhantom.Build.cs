@@ -20,7 +20,9 @@ public class DannyPhantom : ModuleRules
 			"SlateCore",
 			"Niagara",
 			"LevelSequence",
-			"MovieScene"
+			"MovieScene",
+			"AssetRegistry",
+			"Json"
 		});
 
 		PublicIncludePaths.Add("DannyPhantom");

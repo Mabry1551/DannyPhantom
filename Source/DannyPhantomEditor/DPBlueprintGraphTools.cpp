@@ -1,4 +1,6 @@
 #include "DPBlueprintGraphTools.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/PanelWidget.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -668,4 +670,86 @@ TArray<FString> UDPBlueprintGraphTools::GetDesignerTexts(UBlueprint* WidgetBluep
 		});
 	}
 	return Out;
+}
+
+FString UDPBlueprintGraphTools::SetPinDefault(UBlueprint* Blueprint, const FString& GraphName, const FString& NodeName, FName PinName, const FString& NewValue)
+{
+	UEdGraph* Graph = FindGraphByName(Blueprint, GraphName);
+	UEdGraphNode* Node = Graph ? FindNodeByName(Graph, NodeName) : nullptr;
+	UEdGraphPin* Pin = Node ? Node->FindPin(PinName, EGPD_Input) : nullptr;
+	if (!Pin || Pin->LinkedTo.Num() > 0)
+	{
+		return FString();       // no such pin, or it is wired to something (then the typed-in value is not used)
+	}
+	const FString Old = Pin->DefaultValue;
+	Node->Modify();
+	Pin->Modify();
+	Pin->DefaultValue = NewValue;
+	Node->PinDefaultValueChanged(Pin);
+	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+	return Old.IsEmpty() ? FString(TEXT("(empty)")) : Old;
+}
+
+TArray<FString> UDPBlueprintGraphTools::GetDesignerLayout(UBlueprint* WidgetBlueprint)
+{
+	TArray<FString> Out;
+	UWidgetBlueprint* WBP = Cast<UWidgetBlueprint>(WidgetBlueprint);
+	if (WBP && WBP->WidgetTree)
+	{
+		WBP->WidgetTree->ForEachWidget([&Out](UWidget* Widget)
+		{
+			if (!Widget) { return; }
+			FString Line = FString::Printf(TEXT("%s (%s) parent=%s vis=%d"), *Widget->GetName(), *Widget->GetClass()->GetName(), Widget->GetParent() ? *Widget->GetParent()->GetName() : TEXT("-"), static_cast<int32>(Widget->GetVisibility()));
+			if (const UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(Widget->Slot))
+			{
+				const FAnchorData L = S->GetLayout();
+				Line += FString::Printf(TEXT(" | anchors (%.2f,%.2f)-(%.2f,%.2f) offsets L%.0f T%.0f R%.0f B%.0f align (%.2f,%.2f) auto=%d"), L.Anchors.Minimum.X, L.Anchors.Minimum.Y, L.Anchors.Maximum.X, L.Anchors.Maximum.Y,
+					L.Offsets.Left, L.Offsets.Top, L.Offsets.Right, L.Offsets.Bottom, L.Alignment.X, L.Alignment.Y, S->GetAutoSize() ? 1 : 0);
+			}
+			Line += FString::Printf(TEXT(" | render translate (%.0f,%.0f) scale (%.2f,%.2f)"), Widget->GetRenderTransform().Translation.X, Widget->GetRenderTransform().Translation.Y, Widget->GetRenderTransform().Scale.X, Widget->GetRenderTransform().Scale.Y);
+			Out.Add(Line);
+		});
+	}
+	return Out;
+}
+
+FString UDPBlueprintGraphTools::SwapCallForStatic(UBlueprint* Blueprint, const FString& GraphName, const FString& NodeName, UClass* FunctionOwner, FName FunctionName, FName TargetParam)
+{
+	UEdGraph* Graph = FindGraphByName(Blueprint, GraphName);
+	UK2Node_CallFunction* Old = Cast<UK2Node_CallFunction>(Graph ? FindNodeByName(Graph, NodeName) : nullptr);
+	UFunction* Function = FunctionOwner ? FunctionOwner->FindFunctionByName(FunctionName) : nullptr;
+	if (!Old || !Function)
+	{
+		return FString();
+	}
+	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	Graph->Modify();
+	Old->Modify();
+	UK2Node_CallFunction* Call = NewObject<UK2Node_CallFunction>(Graph);
+	Call->SetFromFunction(Function);
+	Call->CreateNewGuid();
+	Call->PostPlacedNewNode();
+	Call->AllocateDefaultPins();
+	Call->NodePosX = Old->NodePosX;
+	Call->NodePosY = Old->NodePosY;
+	Graph->AddNode(Call, false, false);
+
+	TArray<UEdGraphPin*> ExecIn, ThenOut, Aim;
+	if (UEdGraphPin* P = Old->GetExecPin()) { ExecIn = P->LinkedTo; }
+	if (UEdGraphPin* P = Old->GetThenPin()) { ThenOut = P->LinkedTo; }
+	if (UEdGraphPin* P = Old->FindPin(UEdGraphSchema_K2::PN_Self)) { Aim = P->LinkedTo; }
+	Old->BreakAllNodeLinks();
+	for (UEdGraphPin* P : ExecIn) { if (P) { Schema->TryCreateConnection(P, Call->GetExecPin()); } }
+	if (UEdGraphPin* CallThen = Call->GetThenPin())
+	{
+		for (UEdGraphPin* P : ThenOut) { if (P) { Schema->TryCreateConnection(CallThen, P); } }
+	}
+	bool bAimed = Aim.Num() == 0;
+	if (UEdGraphPin* Target = Call->FindPin(TargetParam))
+	{
+		for (UEdGraphPin* P : Aim) { if (P && Schema->TryCreateConnection(P, Target)) { bAimed = true; } }
+	}
+	Graph->RemoveNode(Old);
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+	return bAimed ? Call->GetName() : FString::Printf(TEXT("%s (target not wired)"), *Call->GetName());
 }

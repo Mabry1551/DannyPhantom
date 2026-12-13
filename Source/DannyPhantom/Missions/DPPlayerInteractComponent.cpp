@@ -10,12 +10,29 @@
 #include "Missions/DPMissionSubsystem.h"
 #include "TimerManager.h"
 #include "Core/DPThermosSubsystem.h"
+#include "UI/DPTownMapWidget.h"
+#include "GameFramework/PlayerController.h"
+#include "Combat/DPCombatSubsystem.h"
+#include "Combat/DPPowerWheel.h"
+#include "Combat/DPSprintSubsystem.h"
 #include "Core/DPInputDeviceSubsystem.h"
+#include "Powers/DPOvershadowSubsystem.h"
 
 UDPPlayerInteractComponent::UDPPlayerInteractComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	InteractAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/ThirdPerson/Input/Actions/IA_Interact.IA_Interact")));
+	DodgeAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/ThirdPerson/Input/Actions/IA_Dodge.IA_Dodge")));
+	OvershadowAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/ThirdPerson/Input/Actions/IA_Overshadow.IA_Overshadow")));
+	SwitchTargetAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/ThirdPerson/Input/Actions/IA_SwitchTarget.IA_SwitchTarget")));
+	LockOnAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/ThirdPerson/Input/Actions/IA_LockOn.IA_LockOn")));
+	TriggerAttackAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/ThirdPerson/Input/Actions/IA_TriggerAttack.IA_TriggerAttack")));
+	TriggerDefenceAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/ThirdPerson/Input/Actions/IA_TriggerDefence.IA_TriggerDefence")));
+	WheelAttackAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/ThirdPerson/Input/Actions/IA_WheelAttack.IA_WheelAttack")));
+	WheelDefenceAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/ThirdPerson/Input/Actions/IA_WheelDefence.IA_WheelDefence")));
+	DefenceAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/ThirdPerson/Input/Actions/IA_Shield.IA_Shield")));
+	SprintAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/ThirdPerson/Input/Actions/IA_Sprint.IA_Sprint")));
+	MapAction = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/ThirdPerson/Input/Actions/IA_Map.IA_Map")));
 }
 
 void UDPPlayerInteractComponent::BeginPlay()
@@ -40,6 +57,56 @@ void UDPPlayerInteractComponent::EndPlay(const EEndPlayReason::Type EndPlayReaso
 	Super::EndPlay(EndPlayReason);
 }
 
+void UDPPlayerInteractComponent::HandleOvershadow()
+{
+	if (UDPOvershadowSubsystem* Shadow = UDPOvershadowSubsystem::Get(this)) { Shadow->ButtonPressed(); }
+}
+
+void UDPPlayerInteractComponent::HandleDodge()
+{
+	if (UDPCombatSubsystem* Combat = UDPCombatSubsystem::Get(this)) { Combat->Dodge(); }
+}
+
+void UDPPlayerInteractComponent::HandleSprint()
+{
+	if (UDPSprintSubsystem* Sprint = GetWorld() ? GetWorld()->GetSubsystem<UDPSprintSubsystem>() : nullptr) { Sprint->Toggle(); }
+}
+
+void UDPPlayerInteractComponent::HandleDefence()
+{
+	if (UDPCombatSubsystem* Combat = UDPCombatSubsystem::Get(this)) { Combat->DefencePressed(); }
+}
+
+void UDPPlayerInteractComponent::TrigAttackDown() { if (UDPPowerWheelSubsystem* W = UDPPowerWheelSubsystem::Get(this)) { W->TriggerPressed(true); } }
+void UDPPlayerInteractComponent::TrigAttackUp() { if (UDPPowerWheelSubsystem* W = UDPPowerWheelSubsystem::Get(this)) { W->TriggerReleased(true); } }
+void UDPPlayerInteractComponent::TrigDefenceDown() { if (UDPPowerWheelSubsystem* W = UDPPowerWheelSubsystem::Get(this)) { W->TriggerPressed(false); } }
+void UDPPlayerInteractComponent::TrigDefenceUp() { if (UDPPowerWheelSubsystem* W = UDPPowerWheelSubsystem::Get(this)) { W->TriggerReleased(false); } }
+void UDPPlayerInteractComponent::WheelAttackDown() { if (UDPPowerWheelSubsystem* W = UDPPowerWheelSubsystem::Get(this)) { W->WheelKeyPressed(true); } }
+void UDPPlayerInteractComponent::WheelAttackUp() { if (UDPPowerWheelSubsystem* W = UDPPowerWheelSubsystem::Get(this)) { W->WheelKeyReleased(true); } }
+void UDPPlayerInteractComponent::WheelDefenceDown() { if (UDPPowerWheelSubsystem* W = UDPPowerWheelSubsystem::Get(this)) { W->WheelKeyPressed(false); } }
+void UDPPlayerInteractComponent::WheelDefenceUp() { if (UDPPowerWheelSubsystem* W = UDPPowerWheelSubsystem::Get(this)) { W->WheelKeyReleased(false); } }
+
+void UDPPlayerInteractComponent::HandleMap()
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+	const UDPDialogueSubsystem* Talk = GI ? GI->GetSubsystem<UDPDialogueSubsystem>() : nullptr;
+	if (Pawn && !(Talk && Talk->IsPlaying()))
+	{
+		UDPTownMapWidget::Toggle(Cast<APlayerController>(Pawn->GetController()));
+	}
+}
+
+void UDPPlayerInteractComponent::HandleLockOn()
+{
+	if (UDPCombatSubsystem* Combat = UDPCombatSubsystem::Get(this)) { Combat->LockButtonPressed(); }
+}
+
+void UDPPlayerInteractComponent::HandleSwitchTarget()
+{
+	if (UDPCombatSubsystem* Combat = UDPCombatSubsystem::Get(this)) { Combat->SwitchTarget(); }
+}
+
 void UDPPlayerInteractComponent::TryBindInput()
 {
 	const APawn* Pawn = Cast<APawn>(GetOwner());
@@ -50,6 +117,58 @@ void UDPPlayerInteractComponent::TryBindInput()
 		Input->BindAction(Action, ETriggerEvent::Started, this, &UDPPlayerInteractComponent::TryInteract);
 		Input->BindAction(Action, ETriggerEvent::Completed, this, &UDPPlayerInteractComponent::StopHold);
 		Input->BindAction(Action, ETriggerEvent::Canceled, this, &UDPPlayerInteractComponent::StopHold);
+		if (UInputAction* ShadowInput = OvershadowAction.LoadSynchronous())
+		{
+			Input->BindAction(ShadowInput, ETriggerEvent::Started, this, &UDPPlayerInteractComponent::HandleOvershadow);
+		}
+		if (UInputAction* DodgeInput = DodgeAction.LoadSynchronous())
+		{
+			Input->BindAction(DodgeInput, ETriggerEvent::Started, this, &UDPPlayerInteractComponent::HandleDodge);
+		}
+		if (UInputAction* SwitchInput = SwitchTargetAction.LoadSynchronous())
+		{
+			Input->BindAction(SwitchInput, ETriggerEvent::Started, this, &UDPPlayerInteractComponent::HandleSwitchTarget);
+		}
+		if (UInputAction* SprintInput = SprintAction.LoadSynchronous())
+		{
+			Input->BindAction(SprintInput, ETriggerEvent::Started, this, &UDPPlayerInteractComponent::HandleSprint);
+		}
+		if (UInputAction* DefenceInput = DefenceAction.LoadSynchronous())
+		{
+			Input->BindAction(DefenceInput, ETriggerEvent::Started, this, &UDPPlayerInteractComponent::HandleDefence);
+		}
+		if (UInputAction* A = TriggerAttackAction.LoadSynchronous())
+		{
+			Input->BindAction(A, ETriggerEvent::Started, this, &UDPPlayerInteractComponent::TrigAttackDown);
+			Input->BindAction(A, ETriggerEvent::Completed, this, &UDPPlayerInteractComponent::TrigAttackUp);
+			Input->BindAction(A, ETriggerEvent::Canceled, this, &UDPPlayerInteractComponent::TrigAttackUp);
+		}
+		if (UInputAction* A = TriggerDefenceAction.LoadSynchronous())
+		{
+			Input->BindAction(A, ETriggerEvent::Started, this, &UDPPlayerInteractComponent::TrigDefenceDown);
+			Input->BindAction(A, ETriggerEvent::Completed, this, &UDPPlayerInteractComponent::TrigDefenceUp);
+			Input->BindAction(A, ETriggerEvent::Canceled, this, &UDPPlayerInteractComponent::TrigDefenceUp);
+		}
+		if (UInputAction* A = WheelAttackAction.LoadSynchronous())
+		{
+			Input->BindAction(A, ETriggerEvent::Started, this, &UDPPlayerInteractComponent::WheelAttackDown);
+			Input->BindAction(A, ETriggerEvent::Completed, this, &UDPPlayerInteractComponent::WheelAttackUp);
+			Input->BindAction(A, ETriggerEvent::Canceled, this, &UDPPlayerInteractComponent::WheelAttackUp);
+		}
+		if (UInputAction* A = WheelDefenceAction.LoadSynchronous())
+		{
+			Input->BindAction(A, ETriggerEvent::Started, this, &UDPPlayerInteractComponent::WheelDefenceDown);
+			Input->BindAction(A, ETriggerEvent::Completed, this, &UDPPlayerInteractComponent::WheelDefenceUp);
+			Input->BindAction(A, ETriggerEvent::Canceled, this, &UDPPlayerInteractComponent::WheelDefenceUp);
+		}
+		if (UInputAction* LockInput = LockOnAction.LoadSynchronous())
+		{
+			Input->BindAction(LockInput, ETriggerEvent::Started, this, &UDPPlayerInteractComponent::HandleLockOn);
+		}
+		if (UInputAction* MapInput = MapAction.LoadSynchronous())
+		{
+			Input->BindAction(MapInput, ETriggerEvent::Started, this, &UDPPlayerInteractComponent::HandleMap);
+		}
 		bBound = true;
 		GetWorld()->GetTimerManager().ClearTimer(BindTimer);
 	}
@@ -76,10 +195,19 @@ UDPInteractableComponent* UDPPlayerInteractComponent::FindBest() const
 	return Best;
 }
 
+void UDPPlayerInteractComponent::RebindInput()
+{
+	bBound = false;
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(BindTimer, this, &UDPPlayerInteractComponent::TryBindInput, 0.25f, true, 0.05f);
+	}
+}
+
 void UDPPlayerInteractComponent::UpdatePrompt()
 {
 	UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this);
-	if (!Missions)
+	if (!Missions || bSuspended)
 	{
 		return;
 	}
@@ -105,7 +233,14 @@ void UDPPlayerInteractComponent::UpdatePrompt()
 			return;
 		}
 	}
-	Missions->SetInteractPrompt(Best ? FText::Format(NSLOCTEXT("DP", "Prompt2", "{1}: {0}"), Best->PromptText, UDPInputDeviceSubsystem::GetInteractLabel(this)) : FText::GetEmpty());
+	FText Line = Best ? FText::Format(NSLOCTEXT("DP", "Prompt2", "{1}: {0}"), Best->PromptText, UDPInputDeviceSubsystem::GetInteractLabel(this)) : FText::GetEmpty();
+	const UDPOvershadowSubsystem* Shadow = UDPOvershadowSubsystem::Get(this);
+	const FText ShadowLine = Shadow ? Shadow->GetPrompt() : FText::GetEmpty();
+	if (!ShadowLine.IsEmpty())
+	{
+		Line = Line.IsEmpty() ? ShadowLine : FText::Format(NSLOCTEXT("DP", "PromptBoth", "{0}      {1}"), Line, ShadowLine);
+	}
+	Missions->SetInteractPrompt(Line);
 }
 
 void UDPPlayerInteractComponent::TryInteract()

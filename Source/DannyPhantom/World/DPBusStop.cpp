@@ -1,4 +1,10 @@
 #include "World/DPBusStop.h"
+#include "Audio/SndGameSound.h"
+
+#include "Engine/StaticMesh.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<float> CVarDPBusModelYaw(TEXT("DP.BusModelYaw"), 180.f, TEXT("Extra turn in degrees for the bus model, e.g. 180 if it drives backwards. Takes effect when a level loads."));
 #include "Core/DPProgressSubsystem.h"
 
 #include "DannyPhantom.h"
@@ -105,6 +111,25 @@ ADPBusStop::ADPBusStop()
 void ADPBusStop::BeginPlay()
 {
 	Super::BeginPlay();
+	// the real bus model, when it has been imported: it replaces the stand-in boxes and wheels
+	if (UStaticMesh* Model = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Objects/Vehicles/SchoolBus/SM_SchoolBus.SM_SchoolBus")))
+	{
+		const FBox Box = Model->GetBoundingBox();
+		const FVector Size = Box.GetSize();
+		const bool bLongAlongY = Size.Y > Size.X;
+		const float Scale = 1000.f / FMath::Max(FMath::Max(Size.X, Size.Y), 1.f);       // the stand-in bus was 10 m long
+		const float Yaw = (bLongAlongY ? 90.f : 0.f) + CVarDPBusModelYaw.GetValueOnGameThread();
+		const FRotator Turn(0.f, Yaw, 0.f);
+		const FVector Centre = Turn.RotateVector(Box.GetCenter() * Scale);
+		BusBody->SetStaticMesh(Model);
+		for (int32 i = 0; i < Model->GetStaticMaterials().Num(); ++i) { BusBody->SetMaterial(i, Model->GetMaterial(i)); }
+		BusBody->SetRelativeScale3D(FVector(Scale));
+		BusBody->SetRelativeRotation(Turn);
+		BusBody->SetRelativeLocation(FVector(-Centre.X, -Centre.Y, -Box.Min.Z * Scale));     // centred, wheels on the road
+		BusWindows->SetStaticMesh(nullptr);          // no mesh, so nothing can show them again
+		BusWheelsFront->SetStaticMesh(nullptr);
+		BusWheelsRear->SetStaticMesh(nullptr);
+	}
 	Interactable->OnInteracted.AddDynamic(this, &ADPBusStop::HandleInteracted);
 	BusRoot->SetRelativeLocation(BusStopOffset - FVector(DriveDistance, 0.f, 0.f));
 	BusRoot->SetHiddenInGame(true, true);
@@ -116,11 +141,30 @@ void ADPBusStop::BeginPlay()
 	}
 }
 
-void ADPBusStop::HandleInteracted(AActor* Interactor)
+bool ADPBusStop::RunBusForPassengers(const TArray<AActor*>& Passengers)
 {
 	if (Phase != 0)
 	{
-		return;
+		return false;
+	}
+	WaitingPassengers.Reset();
+	for (AActor* P : Passengers) { WaitingPassengers.Add(P); }
+	bPassengerRun = true;
+	BusRoot->SetRelativeLocation(BusStopOffset - FVector(DriveDistance, 0.f, 0.f));
+	BusRoot->SetHiddenInGame(false, true);
+	Phase = 1;
+	PhaseTime = 0.f;
+	bFadeStarted = false;
+	SetActorTickEnabled(true);
+	UE_LOG(LogDannyPhantom, Log, TEXT("Bus stop: bus coming for %d passengers at %s"), Passengers.Num(), *GetName());
+	return true;
+}
+
+void ADPBusStop::HandleInteracted(AActor* Interactor)
+{
+	if (Phase != 0 && !(bPassengerRun && Phase <= 2))
+	{
+		return;       // (while it is here for other passengers and has not pulled away, the player may still get on)
 	}
 	// people are scared of ghosts (for now): no ride for Danny Phantom
 	{
@@ -187,6 +231,27 @@ void ADPBusStop::HandleInteracted(AActor* Interactor)
 
 void ADPBusStop::CallBus(AActor* Interactor)
 {
+	if (bPassengerRun && Phase >= 1 && Phase <= 2)
+	{
+		// the bus is already here for someone else: the player gets on the same one, and it becomes the player's ride
+		bPassengerRun = false;
+		if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+		{
+			if (APawn* Pawn = PC->GetPawn())
+			{
+				Pawn->DisableInput(PC);
+				Rider = Pawn;
+			}
+			PC->SetViewTargetWithBlend(this, 0.75f);
+		}
+		Interactable->Deactivate();
+		if (Phase == 2)
+		{
+			HideRiders();
+			PhaseTime = 0.f;       // a moment more at the stop for him to board
+		}
+		return;
+	}
 	if (Phase != 0)
 	{
 		return;
@@ -223,7 +288,13 @@ void ADPBusStop::Tick(float DeltaSeconds)
 		BusRoot->SetRelativeLocation(BusStopOffset - Drive * (1.f - Eased));
 		if (A >= 1.f)
 		{
-			HideRiders();
+			for (const TWeakObjectPtr<AActor>& P : WaitingPassengers)
+			{
+				if (AActor* Passenger = P.Get()) { Passenger->SetActorHiddenInGame(true); Passenger->SetActorEnableCollision(false); }
+			}
+			WaitingPassengers.Reset();
+			if (!bPassengerRun) { HideRiders(); }
+			UGameSoundLibrary::PlayGameSound(this, TEXT("BusArrive"), BusRoot->GetComponentLocation(), true);
 			Phase = 2;
 			PhaseTime = 0.f;
 		}
@@ -240,7 +311,7 @@ void ADPBusStop::Tick(float DeltaSeconds)
 	{
 		const float A = FMath::Clamp(PhaseTime / LeaveSeconds, 0.f, 1.f);
 		BusRoot->SetRelativeLocation(BusStopOffset + Drive * FMath::Square(A));   // pulls away
-		if (!bFadeStarted && PhaseTime >= LeaveSeconds - FadeSeconds)
+		if (!bPassengerRun && !bFadeStarted && PhaseTime >= LeaveSeconds - FadeSeconds)
 		{
 			bFadeStarted = true;
 			if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
@@ -251,7 +322,15 @@ void ADPBusStop::Tick(float DeltaSeconds)
 				}
 			}
 		}
-		if (A >= 1.f)
+		if (A >= 1.f && bPassengerRun)
+		{
+			// nobody from the player's side was on it: the bus is simply gone and the stop is free again
+			bPassengerRun = false;
+			Phase = 0;
+			BusRoot->SetHiddenInGame(true, true);
+			SetActorTickEnabled(false);
+		}
+		else if (A >= 1.f)
 		{
 			Phase = 4;
 			SetActorTickEnabled(false);

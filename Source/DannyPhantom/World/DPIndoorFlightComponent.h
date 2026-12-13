@@ -81,6 +81,8 @@ protected:
 private:
 	float StrafeSign = 1.f;
 	float NextShot = 0.f;
+	float FireAt = 0.f;
+	bool bWindingUp = false;
 	float NextFlip = 0.f;
 	float Bob = 0.f;
 	FVector SearchSpot = FVector::ZeroVector;

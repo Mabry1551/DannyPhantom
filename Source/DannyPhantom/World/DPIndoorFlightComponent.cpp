@@ -1,5 +1,7 @@
 #include "World/DPIndoorFlightComponent.h"
 
+#include "Combat/DPCombatSubsystem.h"
+
 #include "AIController.h"
 #include "BrainComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -198,17 +200,34 @@ void UDPIndoorFlightComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	const FRotator Face(0.f, (bFlee ? -Dir : Dir).Rotation().Yaw, 0.f);
 	Ghost->SetActorRotation(FMath::RInterpTo(Ghost->GetActorRotation(), Face, DeltaTime, 7.f));
 
-	if (Now >= NextShot && !bFlee)
+	if (bWindingUp && Now >= FireAt)
 	{
+		// the warning glow is over: shoot
+		bWindingUp = false;
 		NextShot = Now + FMath::FRandRange(ShotEvery.X, FMath::Max(ShotEvery.X, ShotEvery.Y));
-		const bool bBlocked = World->LineTraceSingleByChannel(Hit, Loc, PlayerLoc, ECC_Visibility, Query);
-		if (!bBlocked && !FireEvent.IsNone())
+		UFunction* Fn = (bFlee || FireEvent.IsNone()) ? nullptr : Ghost->FindFunction(FireEvent);
+		if (Fn && Fn->NumParms == 0)
 		{
-			UFunction* Fn = Ghost->FindFunction(FireEvent);
-			if (Fn && Fn->NumParms == 0)
-			{
-				Ghost->ProcessEvent(Fn, nullptr);
-			}
+			Ghost->ProcessEvent(Fn, nullptr);
+		}
+	}
+	else if (!bWindingUp && Now >= NextShot && !bFlee)
+	{
+		UDPCombatSubsystem* Combat = UDPCombatSubsystem::Get(this);
+		const bool bBlocked = World->LineTraceSingleByChannel(Hit, Loc, PlayerLoc, ECC_Visibility, Query);
+		if (bBlocked)
+		{
+			NextShot = Now + FMath::FRandRange(ShotEvery.X, FMath::Max(ShotEvery.X, ShotEvery.Y));
+		}
+		else if (Combat && !Combat->RequestShot(Ghost))
+		{
+			NextShot = Now + FMath::FRandRange(0.3f, 0.7f);       // another ghost has just fired: wait for a turn
+		}
+		else
+		{
+			bWindingUp = true;
+			FireAt = Now + 0.45f;
+			if (Combat) { Combat->Flash(Ghost, FLinearColor(1.f, 0.45f, 0.05f), 0.45f); }
 		}
 	}
 }
