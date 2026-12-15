@@ -11,10 +11,13 @@ class UInputMappingContext;
 
 /**
  * Overshadow: ghost Danny dives into a person and walks around as them.
- * Targets: townspeople, actors tagged "CanOvershadow", and actors carrying the current mission step's AllowOvershadowTag.
+ * Targets: anyone. Townspeople, story characters and every other character in the level who is a person (not a ghost or
+ * a boss). An actor tagged "NoOvershadow" is never a target; one tagged "CanOvershadow", or carrying the current mission
+ * step's AllowOvershadowTag, always is. DP.OvershadowAnyone 0 goes back to townspeople and tagged actors only.
  * The player keeps driving Danny's own (hidden) character, so the camera and movement feel the same; the person is moved
  * along with him and plays their walk or idle loop. Ghost power drains while inside; he is thrown out when it runs low.
- * Console: DP.Overshadow 0/1, DP.UnlockOvershadow. Tuning: [DannyPhantom.Balance] OvershadowSeconds, OvershadowRange.
+ * Whenever he is thrown out without pressing the button, the log says why and a short line on screen tells the player.
+ * Console: DP.Overshadow 0/1, DP.OvershadowAnyone 0/1, DP.UnlockOvershadow. Tuning: [DannyPhantom.Balance] OvershadowSeconds, OvershadowRange.
  */
 UCLASS()
 class DANNYPHANTOM_API UDPOvershadowSubsystem : public UTickableWorldSubsystem
@@ -59,18 +62,21 @@ private:
 	void SetHostPose(bool bMoving);
 	void SwapInput(bool bInside);
 	void RestoreGlobal();
+	/** Out of the person for a reason other than the button: says why in the log and, if Tip is not empty, on screen. */
+	void ThrowOut(const TCHAR* Why, const FText& Tip);
 
 	EState State = EState::None;
 	float StateTime = 0.f;
 	float GlowTimer = 0.f;
+	float InsideTime = 0.f;        // seconds since he got inside
+	float TroubleTime = 0.f;       // how long a reason to throw him out has lasted
 	TWeakObjectPtr<ACharacter> Danny;
 	TWeakObjectPtr<AActor> Host;
 	FVector EnterFrom = FVector::ZeroVector;
 	FVector MeshScale = FVector::OneVector;
 	float HostHalf = 88.f;
 	float SavedWalkSpeed = 0.f;
-	bool bSavedSuppressed = false;
-	bool bSuppressedByUs = false;
+	bool bHoldingPowers = false;
 	bool bHostTicked = true;
 	FName ReportTag;
 	TWeakObjectPtr<UAnimationAsset> HostLoop;

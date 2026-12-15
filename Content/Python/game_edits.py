@@ -1200,6 +1200,26 @@ class MapApplier(object):
             wanted["size"] = True
             self.remember(actor, "size", "%s, %s, %s" % tuple(vec_list(actor.get_actor_scale3d())))
         changed = self.transform(actor, block, point) or changed
+        tag_text = block.get("tags", "tag")
+        if tag_text is not None:
+            # Tags are added to the ones the thing already has. Only the ones added here are remembered, so
+            # taking the line away removes those and leaves the rest alone.
+            entry = self.mem["changed"].setdefault(label, {})
+            mine = [t.strip() for t in (entry.get("tags_added") or "").split(",") if t.strip()]
+            asked = []
+            for t in tag_text.split(","):
+                t = t.strip()
+                if t and t not in asked and t != TAG and not t.startswith(TAG_ID):
+                    asked.append(t)
+            current = tags_of(actor)
+            base = [t for t in current if t not in mine]
+            added = [t for t in asked if t not in base]
+            new_tags = base + added
+            entry["tags_added"] = ", ".join(added)
+            wanted["tags_added"] = True
+            if current != new_tags:
+                actor.tags = new_tags
+                changed = True
         for key, value, line in block.rest(*(PLACE_KEYS + ("hidden", "hide"))):
             target, last = walk(actor, key)
             name, current = get_prop(target, last) if target is not None else (None, None)
@@ -1244,8 +1264,9 @@ class MapApplier(object):
                         actor.set_actor_hidden_in_game(yes_no(old) is True)
                     elif key == "solid":
                         actor.set_actor_enable_collision(True)
-                    elif key == "tags":
-                        actor.tags = [t.strip() for t in old.split(",") if t.strip()]
+                    elif key == "tags_added":
+                        mine = [t.strip() for t in old.split(",") if t.strip()]
+                        actor.tags = [t for t in tags_of(actor) if t not in mine]
                     elif key.startswith("prop:"):
                         _, _, _, problem = set_prop(actor, key[5:], old, self.assets)
                         if problem:

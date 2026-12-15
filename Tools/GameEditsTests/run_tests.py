@@ -33,6 +33,7 @@ ghost = unreal.add_asset("/Game/AI/Evil/GenericGhost/BP_GenericGhost", unreal.Bl
 unreal.add_asset("/Game/Audio/Ambience/Amb_Park", unreal.SoundWave())
 console = unreal.Actor(); console.label = "Ops Console (town map)"; console.loc = unreal.Vector(10, 20, 30); unreal.LEVEL.append(console)
 skulker = unreal.DPSkulkerBoss(); skulker.label = "M10 Skulker"; unreal.LEVEL.append(skulker)
+skulker.tags = ["Boss", "M10_Boss"]; SKULKER_TAGS = ["Boss", "M10_Boss"]
 
 print("reading")
 s, b, p = ge.parse_text("# note\nDP.X = 2   # why\n[Add Bench one]\nthing = Bench\nat = 1, 2\n[Wobble thing]\nx=1\n[Sound area: Park]\nsound=Amb_Park\nat=0,0,0\nbroken line\n", "f.txt")
@@ -58,6 +59,7 @@ thing = Crate
 at = 0,0,0
 [Change M10 Skulker]
 Leash Radius = 9000
+tags = NoOvershadow
 at = Nasty Burger
 height = 800
 [Hide Ops Console (town map)]
@@ -107,6 +109,7 @@ check("ghost area", gh and gh.props["max_ghosts"] == 6 and gh.props["zone"] is u
 check("light", by_label("Lamp") and by_label("Lamp").light.props["intensity"] == 9000.0)
 snd = by_label("Fountain")
 check("placed sound loops and is heard to 900", snd and snd.audio.props["attenuation_overrides"].props["falloff_distance"] == 900.0 and unreal.PROJECT["assets"]["/Game/Audio/Ambience/Amb_Park"].props["looping"] is True)
+check("change block adds a tag and keeps the old ones", "NoOvershadow" in skulker.tags and all(t in skulker.tags for t in SKULKER_TAGS))
 check("setting applied in the editor", unreal.PROJECT["cvars"].get("DP.WheelHoldSeconds") == "1.25")
 ini = open(os.path.join(tmp, "Config", "DefaultEngine.ini"), newline="").read()
 check("setting kept in the ini, line endings kept", "[ConsoleVariables]\r\nDP.WheelHoldSeconds=1.25\r\n" in ini and ini.startswith("[/Script/Engine.Engine]\r\nA=1\r\n"))
@@ -129,6 +132,7 @@ r = ge.apply_all("test")
 check("bench moved, not duplicated", len([a for a in unreal.LEVEL if a.label == "Bench by the fountain"]) == 1 and by_label("Bench by the fountain").loc.x == 5)
 check("added things removed", by_label("Guard ghost") is None and by_label("Park") is None and not [a for a in unreal.LEVEL if "SkulkerRoute" in a.tags])
 check("skulker put back", skulker.props["leash_radius"] == 2600.0 and (skulker.loc.x, skulker.loc.z) == (0.0, 0.0))
+check("added tag taken off again, old ones kept", list(skulker.tags) == SKULKER_TAGS)
 check("console shown again", console.props["hidden"] is False and console.collision is True)
 check("setting put back", unreal.PROJECT["cvars"].get("DP.WheelHoldSeconds") == "0")
 check("ini block removed", "ConsoleVariables" not in open(os.path.join(tmp, "Config", "DefaultEngine.ini")).read())

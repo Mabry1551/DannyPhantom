@@ -44,6 +44,10 @@ Move, turn, resize or change something that is already there
     at = -19000, -51000, 900
     Leash Radius = 4000            (any setting the thing has; see "Where am I? What did I select?")
 
+Give something a tag (the tags it already has stay; delete the line and yours are taken off again)
+    [Change Mr Lancer]
+    tags = NoOvershadow            (Danny can overshadow anyone. This tag makes one person off limits.)
+
 Hide something (it is gone in the game, and comes back if you delete the block)
     [Hide Some Old Fence]
 
@@ -97,6 +101,9 @@ WHAT YOU CAN WRITE IN Settings.txt
 
 A game-wide number (all of them are in Lists/Settings I can change.txt)
     DP.WheelHoldSeconds = 1.25
+
+Who Danny can overshadow
+    DP.OvershadowAnyone = 1        (1: anyone who is a person. 0: only townspeople and things tagged CanOvershadow)
 
 Change every one of a kind (every ghost of that kind, in every map)
     [Kind GenericGhost]
