@@ -29,7 +29,7 @@
 
 static TAutoConsoleVariable<int32> CVarDPTriggerWheels(TEXT("DP.TriggerWheels"), 1, TEXT("1: hold a trigger to open its power wheel, tap to use. 0: triggers act at once and no wheels open."));
 static TAutoConsoleVariable<int32> CVarDPWheelLatch(TEXT("DP.WheelTapLatch"), 1, TEXT("1: the shield and the beams switch on with a tap and off with the next tap, so holding a trigger always opens its wheel. 0: they act while held, and the wheel needs a pull-then-flick."));
-static TAutoConsoleVariable<float> CVarDPWheelHold(TEXT("DP.WheelHoldSeconds"), 0.25f, TEXT("How long a trigger must be held before its wheel opens."));
+static TAutoConsoleVariable<float> CVarDPWheelHold(TEXT("DP.WheelHoldSeconds"), 1.25f, TEXT("How long a trigger must be held before its wheel opens. A shorter press counts as a tap."));
 static TAutoConsoleVariable<float> CVarDPWheelSlow(TEXT("DP.WheelTimeScale"), 0.25f, TEXT("How fast time runs while a wheel is open (1 = normal)."));
 
 namespace

@@ -1,0 +1,9 @@
+# Edits for the map VladsMansion. How to write them: see START HERE.txt in the GameEdits folder.
+# Names of everything in this map: Lists/Map VladsMansion.txt (made when the map is opened in the editor).
+# Lines starting with # do nothing. Take the # away from the example to try it.
+
+# [Light My first light]
+# at = 0, 0
+# height = 400
+# brightness = 8000
+# colour = ghost green

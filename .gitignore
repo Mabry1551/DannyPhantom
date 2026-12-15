@@ -13,3 +13,9 @@ Build/
 .claude/
 *.slnx
 SourceArt/
+
+# Game Edits: these are written fresh by the editor each time
+GameEdits/Lists/
+GameEdits/Results.txt
+*.tmp
+__pycache__/
