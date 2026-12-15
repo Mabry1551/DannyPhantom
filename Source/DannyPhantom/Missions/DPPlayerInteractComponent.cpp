@@ -227,7 +227,10 @@ void UDPPlayerInteractComponent::UpdatePrompt()
 		if (Thermos && Thermos->CanEmpty(Pawn))
 		{
 			Missions->SetInteractPrompt(FText::Format(
-				Thermos->IsAtPortal(Pawn) ? NSLOCTEXT("DP", "EmptyPortal2", "Hold {2}: send the ghost back through the portal ({0}/{1})")
+				Thermos->IsAtComputer(Pawn) ? NSLOCTEXT("DP", "EmptyComputer", "Hold {2}: let Technus out into the computer (this unlocks it)")
+				: Thermos->IsAtPortal(Pawn) ? (Thermos->HoldsTechnus()
+				                               ? NSLOCTEXT("DP", "EmptyPortalTechnus", "Hold {2}: send Technus back through the portal (the computer stays locked)")
+				                               : NSLOCTEXT("DP", "EmptyPortal2", "Hold {2}: send the ghost back through the portal ({0}/{1})"))
 				                          : NSLOCTEXT("DP", "EmptyHere2", "Thermos {0}/{1}  -  Hold {2}: empty it here (the ghost will get out!)"),
 				FText::AsNumber(Thermos->GetHeldCount()), FText::AsNumber(Thermos->Capacity), UDPInputDeviceSubsystem::GetInteractLabel(this)));
 			return;

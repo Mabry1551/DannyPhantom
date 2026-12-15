@@ -113,6 +113,10 @@ Stop edits being applied by themselves (then use menu Game Edits > Apply my edit
     auto apply = no
 
 
+TECHNUS AND THE COMPUTER
+  Let out of the thermos into a computer, Technus unlocks it. Sent through the portal, he is gone and it stays locked.
+  The Ops Center consoles are computers. To make another spot one, see Maps/FentonWorks/Technus and the computer.txt
+
 SOUNDS
   Sounds/Effects    game sounds. Name the file after the sound it replaces, without "SFX_".
                     Example: PortalSendBack.wav replaces the portal sound. Names: Tools/Audio/README_sfx_names.txt

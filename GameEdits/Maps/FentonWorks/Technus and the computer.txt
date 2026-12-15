@@ -1,0 +1,22 @@
+# Technus and the computer
+#
+# With Technus in the thermos, the player has two ways to let him go:
+#   - into a computer: it unlocks (the game remembers this as TechnusInComputer)
+#   - through the portal: he is gone and the computer stays locked (remembered as TechnusSentBack)
+#
+# The consoles in the Ops Center are computers already. Walk up to a locked one with Technus in the thermos and
+# the prompt offers to let him out into it.
+#
+# To make another spot count as a computer (the lab computer, for example), take the # away from the three lines
+# below and put in the place. To get the numbers: fly the editor camera to the computer, then menu
+# Game Edits > Where am I?  Standing within about four metres of the spot with the thermos out, the player gets
+# "Hold: let Technus out into the computer".
+#
+# [Spot Lab computer]
+# at = 0, 0, 100
+# tags = TechnusComputer
+#
+# Something that is already in the map can be the computer too:
+#
+# [Change Name Of The Thing]
+# tags = TechnusComputer

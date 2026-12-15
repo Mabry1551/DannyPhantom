@@ -34,6 +34,21 @@
 #include "UObject/UnrealType.h"
 #include "Bosses/DPLunchLadyBoss.h"
 #include "Reputation/DPReputationGlue.h"
+#include "Core/DPProgressSubsystem.h"
+#include "Missions/DPMissionSubsystem.h"
+
+const FName UDPThermosSubsystem::TechnusInComputerFlag(TEXT("TechnusInComputer"));
+const FName UDPThermosSubsystem::TechnusSentBackFlag(TEXT("TechnusSentBack"));
+
+namespace
+{
+	const FName ComputerTag(TEXT("TechnusComputer"));
+
+	bool IsTechnus(const TSubclassOf<APawn>& Kind)
+	{
+		return Kind && Kind->GetName().Contains(TEXT("Technus"));
+	}
+}
 
 void UDPThermosSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -571,6 +586,15 @@ void UDPThermosSubsystem::Empty(APawn* Pawn)
 		return;
 	}
 	UDPDialogueSubsystem* Dialogue = GetGameInstance()->GetSubsystem<UDPDialogueSubsystem>();
+	if (HoldsTechnus())
+	{
+		// next to a computer, Technus goes into it (that is what unlocks it). Any other ghost stays in the thermos.
+		if (AActor* Computer = FindComputer(Pawn))
+		{
+			ReleaseTechnusInto(Pawn, Computer);
+			return;
+		}
+	}
 	LastUse = -100.0;
 	if (IsAtPortal(Pawn))
 	{
@@ -578,6 +602,13 @@ void UDPThermosSubsystem::Empty(APawn* Pawn)
 		const int32 Bosses = FMath::Min(HeldBosses, Held.Num());
 		const int32 Pay = (Held.Num() - Bosses) * PortalPayPerGhost + Bosses * PortalPayPerBoss;
 		const TArray<TSubclassOf<APawn>> Kinds = Held;
+		const bool bTechnusGone = HoldsTechnus();
+		if (bTechnusGone)
+		{
+			// into the portal, not into the computer: nothing unlocks
+			if (UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(Pawn)) { Progress->SetStoryFlag(TechnusSentBackFlag); }
+			UE_LOG(LogDannyPhantom, Log, TEXT("Thermos: Technus went back through the portal, so the computer stays locked"));
+		}
 		HeldBosses = 0;
 		Held.Reset();          // emptied at once: the effect below cannot be used twice
 		AActor* Portal = nullptr;
@@ -587,12 +618,20 @@ void UDPThermosSubsystem::Empty(APawn* Pawn)
 		}
 		UGameSoundLibrary::PlayGameSound(Pawn, TEXT("ThermosEmpty"), Pawn->GetActorLocation(), true);
 		TWeakObjectPtr<UDPThermosSubsystem> WeakThis = this;
-		PlaySendBack(World, Pawn, Kinds, Portal, [WeakThis, Pay]()
+		PlaySendBack(World, Pawn, Kinds, Portal, [WeakThis, Pay, bTechnusGone]()
 		{
 			UDPThermosSubsystem* Self = WeakThis.Get();
 			if (!Self)
 			{
 				return;
+			}
+			const UDPProgressSubsystem* Progress = Self->GetGameInstance()->GetSubsystem<UDPProgressSubsystem>();
+			if (bTechnusGone && Progress && !Progress->HasStoryFlag(TechnusInComputerFlag))
+			{
+				if (UDPMissionSubsystem* Missions = Self->GetGameInstance()->GetSubsystem<UDPMissionSubsystem>())
+				{
+					Missions->ShowTip(NSLOCTEXT("DP", "TechnusPortal", "Technus is back in the Ghost Zone. The computer he could have opened stays locked."), 8.f);
+				}
 			}
 			if (UEcoWalletSubsystem* Wallet = Self->GetGameInstance()->GetSubsystem<UEcoWalletSubsystem>())
 			{
@@ -630,4 +669,67 @@ void UDPThermosSubsystem::Empty(APawn* Pawn)
 	{
 		Dialogue->PlayDialogue(TEXT("Thermos_Spill"));
 	}
+}
+
+bool UDPThermosSubsystem::HoldsTechnus() const
+{
+	return Held.ContainsByPredicate([](const TSubclassOf<APawn>& Kind) { return IsTechnus(Kind); });
+}
+
+AActor* UDPThermosSubsystem::FindComputer(const APawn* Pawn) const
+{
+	UWorld* World = Pawn ? Pawn->GetWorld() : nullptr;
+	if (!World)
+	{
+		return nullptr;
+	}
+	AActor* Best = nullptr;
+	float BestDist = ComputerDistance;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		const float Dist = FVector::Dist(It->GetActorLocation(), Pawn->GetActorLocation());
+		if (Dist < BestDist && It->ActorHasTag(ComputerTag))
+		{
+			BestDist = Dist;
+			Best = *It;
+		}
+	}
+	return Best;
+}
+
+bool UDPThermosSubsystem::IsAtComputer(const APawn* Pawn) const
+{
+	return HoldsTechnus() && FindComputer(Pawn) != nullptr;
+}
+
+bool UDPThermosSubsystem::ReleaseTechnusInto(APawn* Pawn, AActor* Computer)
+{
+	UWorld* World = Pawn ? Pawn->GetWorld() : nullptr;
+	const int32 Index = Held.IndexOfByPredicate([](const TSubclassOf<APawn>& Kind) { return IsTechnus(Kind); });
+	if (!World || !Computer || Index == INDEX_NONE)
+	{
+		return false;
+	}
+	const TArray<TSubclassOf<APawn>> Kinds = { Held[Index] };
+	const AActor* Proto = Cast<AActor>(Held[Index]->GetDefaultObject());
+	const bool bCountedAsBoss = (Proto && Proto->ActorHasTag(TEXT("Boss"))) || Held[Index]->GetName().Contains(TEXT("Boss"));
+	Held.RemoveAt(Index);
+	HeldBosses = FMath::Clamp(HeldBosses - (bCountedAsBoss ? 1 : 0), 0, Held.Num());
+	LastUse = -100.0;
+	if (UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(Pawn))
+	{
+		Progress->SetStoryFlag(TechnusInComputerFlag);            // set at once: the effect below is only for show
+		Progress->SetStoryFlag(TechnusSentBackFlag, false);
+	}
+	UE_LOG(LogDannyPhantom, Log, TEXT("Thermos: Technus let out into %s, the computer is unlocked"), *Computer->GetName());
+	UGameSoundLibrary::PlayGameSound(Pawn, TEXT("ThermosEmpty"), Pawn->GetActorLocation(), true);
+	TWeakObjectPtr<const APawn> WeakPawn = Pawn;
+	PlaySendBack(World, Pawn, Kinds, Computer, [WeakPawn]()
+	{
+		if (UDPMissionSubsystem* Missions = WeakPawn.IsValid() ? UDPMissionSubsystem::Get(WeakPawn.Get()) : nullptr)
+		{
+			Missions->ShowTip(NSLOCTEXT("DP", "TechnusComputer", "Technus is inside the computer now. It is unlocked."), 8.f);
+		}
+	});
+	return true;
 }

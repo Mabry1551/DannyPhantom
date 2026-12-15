@@ -46,9 +46,9 @@ namespace
 	const TCHAR* PowerStat = TEXT("NewEnumerator3");       // the power bar (the HUD shows this stat / 100)
 	const TCHAR* HealthStat = TEXT("NewEnumerator0");
 	const FName CanTag(TEXT("CanOvershadow"));
-	const FName NoTag(TEXT("NoOvershadow"));
-	const FName EnemyTag(TEXT("Enemy"));
-	const FName BossTag(TEXT("Boss"));
+	const FName ShadowNoTag(TEXT("NoOvershadow"));
+	const FName ShadowEnemyTag(TEXT("Enemy"));
+	const FName ShadowBossTag(TEXT("Boss"));
 	const float EnterSeconds = 0.4f;
 	const float LeaveGuardSeconds = 0.6f;                   // a press this soon after getting in is the same press, not "leave"
 	const float TroubleSeconds = 0.5f;                      // how long a reason from Danny's own Blueprint must last before it counts
@@ -81,7 +81,7 @@ namespace
 	// A character Danny can step into: somebody with a body who is not a ghost, an enemy or a boss, and not marked NoOvershadow.
 	bool IsPerson(const ACharacter* Who)
 	{
-		if (!Who || Who->IsPlayerControlled() || Who->ActorHasTag(NoTag) || Who->ActorHasTag(EnemyTag) || Who->ActorHasTag(BossTag))
+		if (!Who || Who->IsPlayerControlled() || Who->ActorHasTag(ShadowNoTag) || Who->ActorHasTag(ShadowEnemyTag) || Who->ActorHasTag(ShadowBossTag))
 		{
 			return false;
 		}
@@ -179,7 +179,7 @@ AActor* UDPOvershadowSubsystem::FindTarget(const ACharacter* Player) const
 	float BestDist = Range;
 	for (AActor* A : Candidates)
 	{
-		if (!A || A == Player || A->IsHidden() || A->IsActorBeingDestroyed() || A->ActorHasTag(NoTag))
+		if (!A || A == Player || A->IsHidden() || A->IsActorBeingDestroyed() || A->ActorHasTag(ShadowNoTag))
 		{
 			continue;
 		}

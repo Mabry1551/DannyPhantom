@@ -2,6 +2,9 @@
 
 #include "Components/SceneComponent.h"
 #include "Core/DPProgressSubsystem.h"
+#include "Core/DPThermosSubsystem.h"
+#include "GameFramework/Pawn.h"
+#include "TimerManager.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Missions/DPInteractableComponent.h"
@@ -23,10 +26,49 @@ void ADPOpsTerminal::BeginPlay()
 {
 	Super::BeginPlay();
 	Interactable->OnInteracted.AddDynamic(this, &ADPOpsTerminal::HandleInteracted);
+	if (!RequiredStoryFlag.IsNone())
+	{
+		OpenPrompt = Interactable->PromptText;
+		RefreshPrompt();
+		GetWorldTimerManager().SetTimer(PromptTimer, this, &ADPOpsTerminal::RefreshPrompt, 1.f, true);
+	}
 }
 
-void ADPOpsTerminal::HandleInteracted(AActor*)
+bool ADPOpsTerminal::IsLocked() const
 {
+	if (RequiredStoryFlag.IsNone())
+	{
+		return false;
+	}
+	const UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(this);
+	return !(Progress && Progress->HasStoryFlag(RequiredStoryFlag));
+}
+
+void ADPOpsTerminal::RefreshPrompt()
+{
+	if (!IsLocked())
+	{
+		Interactable->PromptText = OpenPrompt;
+		return;
+	}
+	const UDPThermosSubsystem* Thermos = UDPThermosSubsystem::Get(this);
+	Interactable->PromptText = (Thermos && Thermos->HoldsTechnus()) ? ReleasePrompt : LockedPrompt;
+}
+
+void ADPOpsTerminal::HandleInteracted(AActor* Interactor)
+{
+	if (IsLocked())
+	{
+		UDPThermosSubsystem* Thermos = UDPThermosSubsystem::Get(this);
+		APawn* Pawn = Cast<APawn>(Interactor);
+		if (Thermos && Pawn && Thermos->HoldsTechnus() && Thermos->ReleaseTechnusInto(Pawn, this))
+		{
+			RefreshPrompt();          // only a console waiting for TechnusInComputer opens; any other stays locked
+			return;
+		}
+		if (UDPMissionSubsystem* Tips = UDPMissionSubsystem::Get(this)) { Tips->ShowTip(LockedTip, 6.f); }
+		return;
+	}
 	if (Mode == EDPOpsTerminalMode::TownMap)
 	{
 		UDPTownMapWidget::Toggle(UGameplayStatics::GetPlayerController(this, 0));
