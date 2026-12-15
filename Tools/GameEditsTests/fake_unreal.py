@@ -1,6 +1,7 @@
 """A small stand-in for Unreal's `unreal` Python module, so the logic of Content/Python/game_edits.py can be run
 outside the editor (see run_tests.py). It only imitates the calls game_edits makes. It proves the reading, matching,
 undo and bookkeeping logic; it cannot prove that the real editor accepts each call."""
+import math
 import os
 
 PROJECT = {"dir": "", "map": "TestMap", "playing": False, "console": [], "cvars": {}, "dirty": [], "saved": 0,
@@ -74,10 +75,26 @@ class Object(object):
 class Class(Object):
     def __init__(self, bp): Object.__init__(self); self.bp = bp
     def get_name(self): return self.bp.get_name() + "_C"
+    def get_path_name(self): return self.bp._path + "." + self.get_name()
 
 
-class StaticMesh(Object): pass
-class SkeletalMesh(Object): pass
+class Box(object):
+    def __init__(self, low, high): self.min, self.max = Vector(*low), Vector(*high)
+
+
+class BodySetup(Object): _props = {"collision_trace_flag": "default"}
+class CollisionTraceFlag(object): CTF_USE_COMPLEX_AS_SIMPLE = "complex as simple"
+
+
+class StaticMesh(Object):
+    """A model. box is the smallest box around it: (low corner, high corner). The engine's cube is 100 across."""
+    def __init__(self, box=((-50, -50, -50), (50, 50, 50))):
+        Object.__init__(self); self.box = box; self.props["body_setup"] = BodySetup()
+    def get_bounding_box(self): return Box(*self.box)
+class Skeleton(Object): pass
+class SkeletalMesh(Object):
+    def __init__(self, skeleton=None): Object.__init__(self); self.props["skeleton"] = skeleton
+class AnimSequence(Object): pass
 class SoundWave(Object): _props = {"looping": False}
 class SoundCue(Object): pass
 
@@ -100,14 +117,22 @@ class BoxComponent(Component):
 
 
 class StaticMeshComponent(Component):
-    _props = {"static_mesh": None, "cast_shadow": True}
+    _props = {"static_mesh": None, "cast_shadow": True, "override_materials": []}
     def set_static_mesh(self, m): self.props["static_mesh"] = m
 
 
 class SkeletalMeshComponent(Component):
-    def __init__(self): Component.__init__(self); self.mesh = None
+    _props = {"override_materials": [], "anim_class": None}
+    def __init__(self):
+        Component.__init__(self); self.mesh = None
+        self.props.update({"relative_location": Vector(), "relative_scale3d": Vector(1, 1, 1), "relative_rotation": Rotator()})
     def get_skeletal_mesh_asset(self): return self.mesh
     def set_skeletal_mesh_asset(self, m): self.mesh = m
+
+
+class CapsuleComponent(Component):
+    def __init__(self, half=88.0): Component.__init__(self); self.half = half
+    def get_unscaled_capsule_half_height(self): return self.half
 
 
 class SoundAttenuationSettings(Object):
@@ -141,10 +166,14 @@ class _NativeClass(object):
 
 class Actor(Object):
     _props = {"hidden": False, "is_spatially_loaded": True}
+    _count = [0]
     def __init__(self):
         Object.__init__(self)
+        Actor._count[0] += 1
+        self._uname = "%s_%d" % (type(self).__name__, Actor._count[0])
         self.label, self.tags, self.loc, self.rot, self.scale = "", [], Vector(), Rotator(), Vector(1, 1, 1)
         self.collision, self.folder, self.root_component, self.cls_override = True, "", _Root(), None
+    def get_name(self): return self._uname
     def get_actor_label(self): return self.label
     def set_actor_label(self, l): self.label = l
     def set_folder_path(self, p): self.folder = p
@@ -168,6 +197,11 @@ class StaticMeshActor(Actor):
     def __init__(self): Actor.__init__(self); self.static_mesh_component = StaticMeshComponent()
 class SkeletalMeshActor(Actor):
     def __init__(self): Actor.__init__(self); self.skeletal_mesh_component = SkeletalMeshComponent()
+class Character(Actor):
+    """A person: a body model on a capsule, the way the game's DPStoryNPC and DPCitizen are built."""
+    def __init__(self):
+        Actor.__init__(self); self.props["mesh"] = SkeletalMeshComponent(); self.props["capsule_component"] = CapsuleComponent()
+        self.props["idle_animation"] = None
 class TargetPoint(Actor): pass
 class PointLight(Actor):
     def __init__(self): Actor.__init__(self); self.light = PointLightComponent()
@@ -246,6 +280,14 @@ class EditorAssetLibrary(object):
     def save_asset(p, only_if_is_dirty=True): return True
     @staticmethod
     def save_loaded_asset(a): return True
+    @staticmethod
+    def list_assets(folder, recursive=True, include_folder=False):
+        return [p + "." + p.split("/")[-1] for p in sorted(PROJECT["assets"]) if p.startswith(folder.rstrip("/") + "/")]
+    @staticmethod
+    def rename_asset(old, new):
+        obj = PROJECT["assets"].pop(old, None)
+        if obj is None: return False
+        add_asset(new, obj); return True
 
 
 class _Dirty(object):
@@ -270,14 +312,48 @@ class WorldPartitionBlueprintLibrary(object):
 class TraceTypeQuery(object): TRACE_TYPE_QUERY1 = 1
 class DrawDebugTrace(object): NONE = 0
 class _Hit(object):
-    def __init__(self, z, x, y): self.t = (True, False, 0.0, 0.0, Vector(x, y, z))
+    def __init__(self, z, x, y, blocking=True): self.t = (blocking, False, 0.0, 0.0, Vector(x, y, z))
     def to_tuple(self): return self.t
+
+
+def _flat_hit(a, b, ignore):
+    """A level trace: the nearest model in the level that the line from a to b runs into (each model as an upright box)."""
+    best = None
+    dx, dy = b.x - a.x, b.y - a.y
+    for actor in LEVEL:
+        comp = getattr(actor, "static_mesh_component", None)
+        mesh = comp.props["static_mesh"] if comp is not None else None
+        if mesh is None or not actor.collision or any(actor is i for i in ignore):
+            continue
+        low, high = mesh.box
+        lo = [low[i] * (actor.scale.x, actor.scale.y, actor.scale.z)[i] for i in range(3)]
+        hi = [high[i] * (actor.scale.x, actor.scale.y, actor.scale.z)[i] for i in range(3)]
+        if not (actor.loc.z + lo[2] <= a.z <= actor.loc.z + hi[2]):
+            continue
+        r = math.radians(-actor.rot.yaw)                      # into the model's own frame
+        c, s_ = math.cos(r), math.sin(r)
+        ox, oy = (a.x - actor.loc.x) * c - (a.y - actor.loc.y) * s_, (a.x - actor.loc.x) * s_ + (a.y - actor.loc.y) * c
+        vx, vy = dx * c - dy * s_, dx * s_ + dy * c
+        t0, t1 = 0.0, 1.0
+        for o, v, l, h in ((ox, vx, lo[0], hi[0]), (oy, vy, lo[1], hi[1])):
+            if abs(v) < 1e-9:
+                if o < l or o > h: t0, t1 = 1.0, 0.0
+                continue
+            ta, tb = (l - o) / v, (h - o) / v
+            t0, t1 = max(t0, min(ta, tb)), min(t1, max(ta, tb))
+        if t0 <= t1 and (best is None or t0 < best):
+            best = t0
+    return None if best is None else Vector(a.x + dx * best, a.y + dy * best, a.z)
 
 
 class SystemLibrary(object):
     GROUND = 100.0
     @staticmethod
-    def line_trace_single(w, a, b, q, cx, ignore, dbg, ignore_self): return _Hit(SystemLibrary.GROUND, a.x, a.y)
+    def line_trace_single(w, a, b, q, cx, ignore, dbg, ignore_self):
+        if (a.x, a.y) == (b.x, b.y):
+            return _Hit(SystemLibrary.GROUND, a.x, a.y)       # straight down: the ground
+        at = _flat_hit(a, b, ignore)
+        return _Hit(at.z, at.x, at.y) if at is not None else _Hit(0, 0, 0, blocking=False)
     @staticmethod
     def execute_console_command(w, c):
         PROJECT["console"].append(c); k, v = c.split(" ", 1); PROJECT["cvars"][k] = v
@@ -293,10 +369,14 @@ class AssetImportTask(Object):
 class _AssetTools(object):
     def import_asset_tasks(self, tasks):
         for t in tasks:
-            path = t.props["destination_path"] + "/" + t.props["destination_name"]
             ext = os.path.splitext(t.props["filename"])[1].lower()
-            add_asset(path, SoundWave() if ext in (".wav", ".ogg") else StaticMesh())
-            t.props["imported_object_paths"] = [path + "." + t.props["destination_name"]]
+            name = t.props["destination_name"]
+            if ext == ".glb" and PROJECT.get("glb_keeps_its_own_name"):
+                name = os.path.splitext(os.path.basename(t.props["filename"]))[0]      # as some importers do
+            path = t.props["destination_path"] + "/" + name
+            box = PROJECT.get("boxes", {}).get(os.path.splitext(os.path.basename(t.props["filename"]))[0])
+            add_asset(path, SoundWave() if ext in (".wav", ".ogg") else (StaticMesh(box) if box else StaticMesh()))
+            t.props["imported_object_paths"] = [] if PROJECT.get("importer_says_nothing") else [path + "." + name]
             PROJECT["imports"].append(path)
 class AssetToolsHelpers(object):
     @staticmethod

@@ -52,7 +52,8 @@ void ADPOpsTerminal::RefreshPrompt()
 		return;
 	}
 	const UDPThermosSubsystem* Thermos = UDPThermosSubsystem::Get(this);
-	Interactable->PromptText = (Thermos && Thermos->HoldsTechnus()) ? ReleasePrompt : LockedPrompt;
+	const bool bWantsTechnus = RequiredStoryFlag == UDPThermosSubsystem::TechnusInComputerFlag;
+	Interactable->PromptText = (bWantsTechnus && Thermos && Thermos->HoldsTechnus()) ? ReleasePrompt : LockedPrompt;
 }
 
 void ADPOpsTerminal::HandleInteracted(AActor* Interactor)
@@ -61,9 +62,10 @@ void ADPOpsTerminal::HandleInteracted(AActor* Interactor)
 	{
 		UDPThermosSubsystem* Thermos = UDPThermosSubsystem::Get(this);
 		APawn* Pawn = Cast<APawn>(Interactor);
-		if (Thermos && Pawn && Thermos->HoldsTechnus() && Thermos->ReleaseTechnusInto(Pawn, this))
+		const bool bWantsTechnus = RequiredStoryFlag == UDPThermosSubsystem::TechnusInComputerFlag;
+		if (bWantsTechnus && Thermos && Pawn && Thermos->HoldsTechnus() && Thermos->ReleaseTechnusInto(Pawn, this))
 		{
-			RefreshPrompt();          // only a console waiting for TechnusInComputer opens; any other stays locked
+			RefreshPrompt();
 			return;
 		}
 		if (UDPMissionSubsystem* Tips = UDPMissionSubsystem::Get(this)) { Tips->ShowTip(LockedTip, 6.f); }

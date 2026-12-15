@@ -48,6 +48,20 @@ Give something a tag (the tags it already has stay; delete the line and yours ar
     [Change Mr Lancer]
     tags = NoOvershadow            (Danny can overshadow anyone. This tag makes one person off limits.)
 
+Give a character or a thing a different model (delete the lines and the old look comes back)
+    [Change M5 Star]
+    model = Valerie                (a name from Lists/Things I can add.txt: CHARACTER MODELS for people, MODELS for things)
+    model size = 0.87              (1 is normal. The 13 December character models look right at 0.87)
+    Idle Animation = Valerie_Idle  (for story characters: what they do while standing. Names are under ANIMATIONS)
+
+Give every thing with the same name a model, standing where the old one stood
+    [Swap Locker]                  (a star stands for anything: [Swap * Student Desk])
+    model = School_Locker
+    front = open side              (which way its front goes: open side, north, south, east, west, a number,
+                                    toward Something, away from Something)
+    turn = 180                     (add this if they come out facing the wrong way)
+    fit = yes                      (stretch the model to fill the old thing's space exactly)
+
 Hide something (it is gone in the game, and comes back if you delete the block)
     [Hide Some Old Fence]
 
@@ -109,6 +123,11 @@ Change every one of a kind (every ghost of that kind, in every map)
     [Kind GenericGhost]
     Health = 150
 
+Give every one of a kind a model (every student of that kind, in every map)
+    [Kind Student_1]
+    model = Valerie
+    model size = 0.87
+
 Stop edits being applied by themselves (then use menu Game Edits > Apply my edits now)
     auto apply = no
 
@@ -126,6 +145,23 @@ SOUNDS
 
 MODELS
   Drop Fruit Stand.fbx (or .glb) into Models. Then in a map file:   thing = Fruit Stand
+  You can keep them tidy in folders inside Models (one level deep). A model you drop in becomes solid.
+  To put a model on something that is already in a map, use  model = ...  in a [Change] or [Swap] block (see above).
+
+THE SCHOOL'S FURNITURE
+  Casper High was built from plain grey blocks. Maps/Casper_High/School models.txt gives each kind of block a model:
+  lockers, desks, chalkboards, bookshelves, lunch tables, the trophy case and so on. The models are in Models/School.
+  Open the Casper_High map in the editor and they go in by themselves. After that you can turn or move any one of
+  them by hand in the editor and it stays that way. Delete a block in that file to get the plain block back.
+  The models are simple shapes in flat colours. To use a better one, drop it into Models and write its name on the
+  model line. The stage, bleachers, stairs, banners, hoop poles and the freezer are still plain blocks.
+
+CHARACTER MODELS NOT IN THE STORY YET
+  These were imported on 13 December and no character uses them: Dani, DanPhantom, Johnny13, Kitty, SpectraHuman,
+  SpectraPhantom, Valerie, DannyRobotSuit. Put one on any character with a  model = ...  line.
+  A model moves only with animations made for it. On a story character, set Idle Animation to one of that model's own.
+  The students and townspeople walk with the stand-in's animations, so a new model on them will slide without moving
+  its legs until it has walking animations of its own set up in Unreal.
 
 IF SOMETHING DOES NOT HAPPEN
   Open Results.txt. Problems are listed first, with the file and line and the closest names it knows.

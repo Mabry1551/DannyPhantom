@@ -26,3 +26,13 @@ Testing
   The tests run outside Unreal against fake_unreal.py. They prove the reading, matching, undo and bookkeeping.
   They cannot prove the real editor accepts each call, so try a new block in the editor too and read Results.txt
   and the Output Log (lines start with [GameEdits]).
+
+Models
+  model = on [Change], [Add] and [Kind] puts a model on a character (its skeletal mesh) or a thing (its static mesh).
+  [Swap <name>] gives every actor with that Outliner name a static model, placed so it stands where the old one stood.
+  A model made with its back on its own zero line (X = 0), centred across (Y) and standing on Z = 0 has a known front,
+  so the swap can face it away from a wall or toward something. Models with no front are centred.
+  What a thing looked like before is kept in memory.json ("swapped" for Swap blocks, the key "model" for the rest).
+  Tools/SchoolModels/make_school_models.py writes the school's furniture as GLB files into GameEdits/Models/School
+  and writes GameEdits/Maps/Casper_High/School models.txt (only if that file is missing, or with --text).
+  It needs nothing but Python:   python Tools/SchoolModels/make_school_models.py

@@ -7,9 +7,10 @@ map that is open are applied to the level, and a plain-English summary is writte
 
 What it understands is written for the person editing in GameEdits/START HERE.txt. In short:
   GameEdits/Settings.txt              game-wide numbers (the DP.* settings) and [Kind ...] blocks
-  GameEdits/Maps/<MapName>/*.txt      [Add] [Change] [Hide] [Sound] [Sound area] [Ghosts] [Spot] [Route] [Light]
+  GameEdits/Maps/<MapName>/*.txt      [Add] [Change] [Hide] [Swap] [Sound] [Sound area] [Ghosts] [Spot] [Route] [Light]
   GameEdits/Sounds/Effects|Ambience|Music   sound files dropped here are imported under the game's sound names
   GameEdits/Models                    model files dropped here are imported and can be used as "thing = <name>"
+                                      or put on things that are already in a map: "model = <name>", [Swap ...]
   GameEdits/Lists                     written by this module: what is in each map, what can be added, the settings
   GameEdits/_memory                   this module's notebook (what things looked like before they were changed)
 
@@ -21,6 +22,7 @@ Nothing here runs unless the editor is open. Edits are never applied while the g
 """
 
 import difflib
+import fnmatch
 import json
 import math
 import os
@@ -65,9 +67,10 @@ VERBS = {
     "route": "route", "path": "route",
     "light": "light", "lamp": "light",
     "kind": "kind", "blueprint": "kind", "every": "kind",
+    "swap": "swap", "models": "swap", "restyle": "swap", "dress": "swap",
     "settings": "settings", "setting": "settings",
 }
-MAP_VERBS = ("add", "change", "hide", "sound", "area", "ghosts", "spot", "route", "light")
+MAP_VERBS = ("add", "change", "hide", "swap", "sound", "area", "ghosts", "spot", "route", "light")
 COLOURS = {
     "white": (1, 1, 1), "warm": (1, 0.85, 0.65), "cold": (0.7, 0.85, 1), "red": (1, 0.1, 0.1), "green": (0.2, 1, 0.3),
     "ghost green": (0.3, 1, 0.35), "blue": (0.2, 0.4, 1), "yellow": (1, 0.9, 0.2), "orange": (1, 0.5, 0.1),
@@ -137,7 +140,7 @@ def parse_text(text, source):
             if not verb:
                 close = difflib.get_close_matches(word, list(VERBS), 1)
                 problems.append("%s, line %d: I don't know what [%s ...] means%s. Blocks start with one of: Add, Change, "
-                                "Hide, Sound, Sound area, Ghosts, Spot, Route, Light, Kind."
+                                "Hide, Swap, Sound, Sound area, Ghosts, Spot, Route, Light, Kind."
                                 % (source, number, parts[0] if parts else "", " (did you mean %s?)" % close[0].title() if close else ""))
                 current = Block("unknown", name, source, number)
                 continue
@@ -433,6 +436,21 @@ class Level(object):
         return None
 
 
+    def free_space(self, start, direction, reach, ignore=()):
+        """How far it is from start to the first solid thing along a flat arrow (reach if nothing is in the way)."""
+        try:
+            end = unreal.Vector(start[0] + direction[0] * reach, start[1] + direction[1] * reach, start[2])
+            hit = unreal.SystemLibrary.line_trace_single(
+                _world(), vec(start), end, unreal.TraceTypeQuery.TRACE_TYPE_QUERY1,
+                False, list(ignore), unreal.DrawDebugTrace.NONE, True)
+            t = hit.to_tuple() if hit else None
+            if t and t[0]:
+                return min(reach, math.hypot(float(t[4].x) - start[0], float(t[4].y) - start[1]))
+        except Exception:
+            pass
+        return reach
+
+
 class Assets(object):
     """Finds things by their short name: 'Bench' finds SM_Bench, 'GenericGhost' finds BP_GenericGhost."""
     PREFIXES = ("sm_", "bp_", "sk_", "s_", "sfx_", "amb_", "mus_", "a_", "sc_", "sw_")
@@ -446,7 +464,7 @@ class Assets(object):
             registry = unreal.AssetRegistryHelpers.get_asset_registry()
             for ad in registry.get_assets_by_path("/Game", recursive=True):
                 kind = str(ad.asset_class_path.asset_name)
-                if kind not in ("StaticMesh", "Blueprint", "SkeletalMesh", "SoundWave", "SoundCue", "MetaSoundSource"):
+                if kind not in ("StaticMesh", "Blueprint", "SkeletalMesh", "SoundWave", "SoundCue", "MetaSoundSource", "AnimSequence"):
                     continue
                 name, package = str(ad.asset_name), str(ad.package_name)
                 if "/_Backups/" in package or "/__External" in package:
@@ -651,7 +669,7 @@ def convert(current, text, assets):
     # an asset or a class (or nothing set yet, where the kind cannot be told from the value)
     if text.lower() in ("", "none", "nothing"):
         return None, None
-    asset, problem = assets.find(text, ("Blueprint", "StaticMesh", "SkeletalMesh", "SoundWave", "SoundCue", "MetaSoundSource"))
+    asset, problem = assets.find(text, ("Blueprint", "StaticMesh", "SkeletalMesh", "SoundWave", "SoundCue", "MetaSoundSource", "AnimSequence"))
     if problem:
         return None, problem
     return asset, None
@@ -728,6 +746,322 @@ def settle(point, block, level, default_height=0.0, ignore=()):
     return [point[0], point[1], base + (lift if lift is not None else default_height)]
 
 
+# ------------------------------------------------------------------------------------------------ models
+
+MODEL_KEYS = ("model", "model size", "model scale", "model turn", "front", "fit")
+COMPASS = {"east": 0.0, "north": 90.0, "west": 180.0, "south": 270.0}
+
+
+def mesh_part(obj):
+    """The part of a thing that shows its model. Returns (part, "skeletal" or "static"), or (None, None)."""
+    for prop in ("mesh", "skeletal_mesh_component", "static_mesh_component"):
+        try:
+            part = obj.get_editor_property(prop)
+        except Exception:
+            part = getattr(obj, prop, None)
+        if isinstance(part, unreal.SkeletalMeshComponent):
+            return part, "skeletal"
+        if isinstance(part, unreal.StaticMeshComponent):
+            return part, "static"
+    for cls, kind in ((unreal.SkeletalMeshComponent, "skeletal"), (unreal.StaticMeshComponent, "static")):
+        try:
+            part = obj.get_component_by_class(cls)
+        except Exception:
+            part = None
+        if part is not None:
+            return part, kind
+    return None, None
+
+
+def part_mesh(part, kind):
+    try:
+        return part.get_skeletal_mesh_asset() if kind == "skeletal" else part.get_editor_property("static_mesh")
+    except Exception:
+        return None
+
+
+def mesh_box(mesh):
+    """The smallest box around a model, in the model's own measure: ([low x, y, z], [high x, y, z]) or None."""
+    try:
+        b = mesh.get_bounding_box()
+        return vec_list(b.min), vec_list(b.max)
+    except Exception:
+        pass
+    try:
+        b = mesh.get_bounds()
+        o, e = vec_list(b.origin), vec_list(b.box_extent)
+        return [o[i] - e[i] for i in range(3)], [o[i] + e[i] for i in range(3)]
+    except Exception:
+        return None
+
+
+def thing_key(actor):
+    """A name for one thing in a map that stays the same when many things share one Outliner name."""
+    try:
+        return str(actor.get_name())
+    except Exception:
+        return ""
+
+
+def model_state(part, kind, actor=None):
+    """What a thing looked like before it got a new model: everything needed to put it back."""
+    state = {"kind": kind, "mesh": as_text(part_mesh(part, kind)), "mats": []}
+    try:
+        state["mats"] = [as_text(m) for m in (part.get_editor_property("override_materials") or [])]
+    except Exception:
+        pass
+    if kind == "skeletal":
+        for key in ("relative_location", "relative_scale3d"):
+            try:
+                state[key] = vec_list(part.get_editor_property(key))
+            except Exception:
+                pass
+        try:
+            state["relative_rotation"] = rot_list(part.get_editor_property("relative_rotation"))
+        except Exception:
+            pass
+        try:
+            state["anim_class"] = as_text(part.get_editor_property("anim_class"))
+        except Exception:
+            pass
+    elif actor is not None:
+        state["at"] = vec_list(actor.get_actor_location())
+        state["rot"] = rot_list(actor.get_actor_rotation())
+        state["size"] = vec_list(actor.get_actor_scale3d())
+    return state
+
+
+def restore_model(part, state, actor=None):
+    load = unreal.EditorAssetLibrary.load_asset
+    mesh = load(state["mesh"]) if state.get("mesh") else None
+    if state.get("kind") == "skeletal":
+        part.set_skeletal_mesh_asset(mesh)
+        for key in ("relative_location", "relative_scale3d"):
+            if key in state:
+                part.set_editor_property(key, vec(state[key]))
+        if "relative_rotation" in state:
+            part.set_editor_property("relative_rotation", make_rot(state["relative_rotation"]))
+        if state.get("anim_class"):
+            try:
+                part.set_editor_property("anim_class", thing_class(load(state["anim_class"])))
+            except Exception:
+                pass
+    else:
+        part.set_static_mesh(mesh)
+        if actor is not None and "at" in state:
+            actor.set_actor_scale3d(vec(state["size"]))
+            actor.set_actor_rotation(make_rot(state["rot"]), False)
+            actor.set_actor_location(vec(state["at"]), False, False)
+    try:
+        part.set_editor_property("override_materials", [load(m) if m else None for m in state.get("mats", [])])
+    except Exception:
+        pass
+
+
+def put_character_model(owner, part, mesh, block):
+    """Puts a character model on a person (in a map, or on a kind). Returns True if anything changed."""
+    changed = False
+    old = part.get_skeletal_mesh_asset()
+    if old != mesh:
+        try:
+            part.set_editor_property("override_materials", [])       # the colours painted on the old model
+        except Exception:
+            pass
+        part.set_skeletal_mesh_asset(mesh)
+        try:
+            # An Anim Blueprint made for other bones cannot move this model. Its Idle Animation line moves it instead.
+            if old is not None and part.get_editor_property("anim_class") is not None \
+                    and old.get_editor_property("skeleton") != mesh.get_editor_property("skeleton"):
+                part.set_editor_property("anim_class", None)
+        except Exception:
+            pass
+        try:
+            half = float(owner.get_editor_property("capsule_component").get_unscaled_capsule_half_height())
+            part.set_editor_property("relative_location", unreal.Vector(0.0, 0.0, -half))      # feet on the floor
+        except Exception:
+            pass
+        changed = True
+    size = numbers(block.get("model size", "model scale") or "")
+    if size and len(size) == 1:
+        try:
+            want = [round(size[0], 2)] * 3
+            if vec_list(part.get_editor_property("relative_scale3d")) != want:
+                part.set_editor_property("relative_scale3d", vec(want))
+                changed = True
+        except Exception:
+            pass
+    turn = numbers(block.get("model turn") or "")
+    if turn and len(turn) == 1:
+        try:
+            if rot_list(part.get_editor_property("relative_rotation")) != [0.0, round(turn[0], 2), 0.0]:
+                part.set_editor_property("relative_rotation", make_rot([0.0, turn[0], 0.0]))
+                changed = True
+        except Exception:
+            pass
+    return changed
+
+
+def turned(x, y, degrees):
+    r = math.radians(degrees)
+    c, s = math.cos(r), math.sin(r)
+    return x * c - y * s, x * s + y * c
+
+
+def tidy_yaw(yaw):
+    y = yaw % 360.0
+    return round(y - 360.0 if y > 180.0 else y, 2)
+
+
+def model_front(low, high):
+    """A model built with its back on its own zero line and its middle on the other zero line (the way the models in
+    Tools/SchoolModels are built) tells us where its front is. Returns a flat arrow like (1, 0), or None."""
+    size = [high[i] - low[i] for i in range(3)]
+    for axis in (0, 1):
+        other = 1 - axis
+        if size[axis] <= 0 or abs(low[other] + high[other]) > 0.04 * size[other] + 0.1:
+            continue
+        if abs(low[axis]) <= 0.01 * size[axis] + 0.05:
+            return (1.0, 0.0) if axis == 0 else (0.0, 1.0)
+        if abs(high[axis]) <= 0.01 * size[axis] + 0.05:
+            return (-1.0, 0.0) if axis == 0 else (0.0, -1.0)
+    return None
+
+
+def plan_swap(was, old_box, new_box, block, level, actor, turn_key):
+    """Where a model has to stand to take the place of what was there before.
+    Returns ([x, y, z], yaw, [size x, y, z]) or a sentence saying why it can't be done."""
+    if abs(was["rot"][0]) > 0.5 or abs(was["rot"][2]) > 0.5:
+        return "it is tilted, and only upright things can be given a model this way"
+    s0 = [abs(v) for v in was["size"]]
+    lo = [old_box[0][i] * s0[i] for i in range(3)]
+    hi = [old_box[1][i] * s0[i] for i in range(3)]
+    d = [hi[i] - lo[i] for i in range(3)]                    # the old thing's box, in its own frame
+    c = [(lo[i] + hi[i]) / 2.0 for i in range(3)]
+    n0, n1 = new_box
+    n = [n1[i] - n0[i] for i in range(3)]
+    nc = [(n0[i] + n1[i]) / 2.0 for i in range(3)]
+    if min(n) < 0.05 or min(d) < 0.05:
+        return "its size could not be measured"
+    fit = yes_no(block.get("fit") or "") is True
+    size = numbers(block.get("model size", "model scale") or "")
+    m = size[0] if size and len(size) == 1 and size[0] > 0 else 1.0
+    front = model_front(n0, n1)
+    rule = (block.get("front") or "").strip()
+    yaw0 = was["rot"][1]
+
+    def error(t):
+        fx, fy = (n[0], n[1]) if t % 180 == 0 else (n[1], n[0])
+        return abs(math.log(fx / d[0])) + abs(math.log(fy / d[1]))
+    best = min(error(t) for t in (0, 90, 180, 270))
+    options = [t for t in (0, 90, 180, 270) if error(t) <= best + 0.05]
+    t = options[0]
+    arrow = front or ((1.0, 0.0) if rule else None)           # with a front line, a plain model's front is its +X
+    centre = None
+    if arrow and len(options) > 1:
+        ox, oy = turned(c[0], c[1], yaw0)
+        centre = [was["at"][0] + ox, was["at"][1] + oy, was["at"][2] + c[2]]
+        key = rule.lower()
+        score = None
+        want = COMPASS.get(key)
+        if want is None and numbers(key) and len(numbers(key)) == 1:
+            want = numbers(key)[0]
+        if want is not None:
+            score = lambda yaw: math.cos(math.radians(yaw - want))
+        else:
+            for word, sign in (("towards ", 1.0), ("toward ", 1.0), ("facing ", 1.0), ("to ", 1.0), ("away from ", -1.0)):
+                if key.startswith(word):
+                    name = key[len(word):].strip()
+                    near, gap = None, None
+                    for other in level.actors:
+                        if other is actor or name not in actor_label(other).lower():
+                            continue
+                        loc = other.get_actor_location()
+                        g = math.hypot(loc.x - centre[0], loc.y - centre[1])
+                        if g > 1.0 and (gap is None or g < gap):
+                            near, gap = (loc.x - centre[0], loc.y - centre[1]), g
+                    if near is None:
+                        return "front = %s: nothing in this map has \"%s\" in its name" % (rule, rule[len(word):].strip())
+                    aim = math.degrees(math.atan2(near[1], near[0]))
+                    score = lambda yaw: sign * math.cos(math.radians(yaw - aim))
+                    break
+        if score is None:
+            if key and squash(key) not in ("openside", "open", "awayfromthewall", "room"):
+                return "front = %s is not something I know. Use: open side, north, south, east, west, a number, toward Something, away from Something" % rule
+
+            def score(yaw):
+                # the side with the most room in front of it: a wall is close behind, the room is in front
+                ax, ay = turned(1.0, 0.0, yaw)
+                own_x = abs(turned(1.0, 0.0, yaw - yaw0)[0]) > 0.5          # the arrow runs along the old box's own x
+                along, across = (d[0], d[1]) if own_x else (d[1], d[0])
+                total = 0.0
+                for up in (0.3, 0.7):
+                    for side in (-0.3, 0.0, 0.3):
+                        start = [centre[0] - ay * across * side, centre[1] + ax * across * side, centre[2] + d[2] * (up - 0.5)]
+                        total += level.free_space(start, (ax, ay), along / 2.0 + 1500.0, [actor])
+                return total
+        base = math.degrees(math.atan2(arrow[1], arrow[0]))
+        scored = [(score(yaw0 + o + base), -i, o) for i, o in enumerate(options)]
+        t = max(scored)[2]
+    extra = numbers(block.get(*turn_key) or "")
+    if extra and len(extra) == 1:
+        t = t + extra[0]
+    quarter = int(round(t / 90.0)) % 2 == 1
+    if fit:
+        scale = [(d[1] if quarter else d[0]) / n[0], (d[0] if quarter else d[1]) / n[1], d[2] / n[2]]
+    else:
+        scale = [m, m, m]
+        ratio = max(n) * m / max(d)
+        if ratio > 3.0 or ratio < 1 / 3.0:
+            return ("the model is %.1f times the size of the thing it replaces. Add  fit = yes  to stretch it to fit, "
+                    "or  model size = %.2f" % (ratio, 1.0 / (max(n) / max(d))))
+    anchor = [nc[0] * scale[0], nc[1] * scale[1]]            # the point of the model that lands on the old thing
+    target = [c[0], c[1]]
+    if front and not fit:
+        depth = 0 if front[0] else 1
+        anchor[depth] = 0.0                                   # its back goes against the old thing's back
+        fx, fy = turned(front[0], front[1], t)
+        reach = abs(fx) * d[0] / 2.0 + abs(fy) * d[1] / 2.0
+        target = [c[0] - fx * reach, c[1] - fy * reach]
+    ax, ay = turned(anchor[0], anchor[1], t)
+    ox, oy = turned(target[0] - ax, target[1] - ay, yaw0)
+    oz = (c[2] - d[2] / 2.0) - n0[2] * scale[2]               # standing on what the old thing stood on
+    return [was["at"][0] + ox, was["at"][1] + oy, was["at"][2] + oz], tidy_yaw(yaw0 + t), scale
+
+
+def put_static_model(actor, part, mesh, block, was, level, turn_key=("turn", "model turn")):
+    """Gives a thing in a map a new model, standing where the old one stood. Returns (changed, problem)."""
+    old_mesh = unreal.EditorAssetLibrary.load_asset(was["mesh"]) if was.get("mesh") else None
+    old_box = mesh_box(old_mesh) if old_mesh is not None else None
+    new_box = mesh_box(mesh)
+    if "at" not in was or not old_box or not new_box:
+        return False, "its size could not be measured"
+    plan = plan_swap(was, old_box, new_box, block, level, actor, turn_key)
+    if not isinstance(plan, tuple):
+        return False, plan
+    at, yaw, scale = plan
+    changed = False
+    if part_mesh(part, "static") != mesh:
+        part.set_static_mesh(mesh)
+        changed = True
+    try:
+        if list(part.get_editor_property("override_materials") or []):
+            part.set_editor_property("override_materials", [])       # the paint of the old block would cover the new colours
+            changed = True
+    except Exception:
+        pass
+    if vec_list(actor.get_actor_scale3d()) != [round(v, 2) for v in scale]:
+        actor.set_actor_scale3d(vec(scale))
+        changed = True
+    now = rot_list(actor.get_actor_rotation())
+    if abs(tidy_yaw(now[1] - yaw)) > 0.02:
+        actor.set_actor_rotation(make_rot([was["rot"][0], yaw, was["rot"][2]]), False)
+        changed = True
+    if vec_list(actor.get_actor_location()) != [round(v, 2) for v in at]:
+        actor.set_actor_location(vec(at), False, False)
+        changed = True
+    return changed, None
+
+
 # ------------------------------------------------------------------------------------------------ applying a map
 
 PLACE_KEYS = ("at", "where", "place", "location", "facing", "face", "turn", "rotation", "size", "scale", "height",
@@ -741,9 +1075,10 @@ class MapApplier(object):
         self.assets = assets
         self.level = Level()
         self.mem = memory["maps"].setdefault(name, {})
-        for key in ("changed", "added", "tags"):
+        for key in ("changed", "added", "tags", "swapped"):
             self.mem.setdefault(key, {})
         self.wanted_ids = set()
+        self.wanted_swaps = set()       # the things (by their own name) a Swap block still wants a model on
         self.wanted_changes = {}        # label lower -> {key: text}
 
     # ---- shared pieces
@@ -875,7 +1210,9 @@ class MapApplier(object):
         ident = self.ident(block)
         if not self.claim(block, ident):
             return
-        thing = block.get("thing", "what", "model", "kind")
+        thing = block.get("thing", "what", "kind")
+        model = block.get("model") if thing else None      # with a thing line, model = dresses it; alone, it is the thing
+        thing = thing or block.get("model")
         if not thing:
             self.report.problem("%s: say what to add, like: thing = Bench" % self.who(block))
             return
@@ -912,11 +1249,119 @@ class MapApplier(object):
             if comp.get_skeletal_mesh_asset() != skeletal:
                 comp.set_skeletal_mesh_asset(skeletal)
                 changed = True
+        if model:
+            changed = self.dress(actor, block, model) or changed
         changed = self.stamp(actor, ident, block.name, block) or changed
         changed = self.transform(actor, block, point) or changed
-        changed = self.extras(actor, block, PLACE_KEYS + ("thing", "what", "model", "kind")) or changed
+        changed = self.extras(actor, block, PLACE_KEYS + MODEL_KEYS + ("thing", "what", "kind")) or changed
         if changed:
             self.report.ok("%s \"%s\" (%s) at %s." % ("Added" if made else "Updated", block.name, thing, ", ".join(str(int(p)) for p in point)))
+
+    def find_model(self, block, name, part_kind):
+        kinds = ("SkeletalMesh",) if part_kind == "skeletal" else ("StaticMesh",)
+        mesh, problem = self.assets.find(name, kinds)
+        if problem:
+            other, _ = self.assets.find(name, ("StaticMesh", "SkeletalMesh"))
+            if other is not None:
+                problem = ("\"%s\" is a %s, and this needs a %s" % (
+                    name, "character model" if isinstance(other, unreal.SkeletalMesh) else "model of a thing",
+                    "character model (Lists/Things I can add.txt, under CHARACTER MODELS)" if part_kind == "skeletal" else "model of a thing (under MODELS)"))
+            self.report.problem("%s: %s." % (self.who(block), problem))
+            return None
+        return mesh
+
+    def dress(self, actor, block, name):
+        """model = on something this block added: a character gets the character model, a thing gets the model."""
+        part, kind = mesh_part(actor)
+        if part is None:
+            self.report.problem("%s: this kind of thing has no model to change." % self.who(block))
+            return False
+        mesh = self.find_model(block, name, kind)
+        if mesh is None:
+            return False
+        if kind == "skeletal":
+            return put_character_model(actor, part, mesh, block)
+        if part_mesh(part, kind) != mesh:
+            part.set_static_mesh(mesh)
+            return True
+        return False
+
+    def do_swap(self, block):
+        """[Swap Name] model = X: everything in the map with that name gets the model, standing where it stood."""
+        name = block.get("model", "thing", "with")
+        if not name:
+            self.report.problem("%s: say which model to use, like: model = School_Locker" % self.who(block))
+            return
+        mesh = self.find_model(block, name, "static")
+        if mesh is None:
+            return
+        pattern = block.name.strip().lower()
+        found = [a for a in self.level.actors if fnmatch.fnmatchcase(actor_label(a).lower(), pattern) and TAG not in tags_of(a)]
+        if not found:
+            close = self.level.close_to(block.name.replace("*", "").strip())
+            self.report.problem("%s: nothing in this map is called \"%s\"%s." % (
+                self.who(block), block.name, ". Closest names: " + "; ".join(close) if close else
+                ". The names are in Lists/Map %s.txt" % self.name))
+            return
+        sig = "; ".join(sorted("%s=%s" % (squash(k), v.strip().lower()) for k, v, _ in block.items))
+        swapped = self.mem["swapped"]
+        done, kept, problems = 0, 0, {}
+        for actor in found:
+            key = thing_key(actor)
+            if not key or key in self.wanted_swaps:
+                continue                    # an earlier block already gave this one its model
+            part, kind = mesh_part(actor)
+            if kind != "static":
+                problems["it is not a plain model (use [Change ...] with model = for characters)"] = problems.get(
+                    "it is not a plain model (use [Change ...] with model = for characters)", 0) + 1
+                continue
+            entry = swapped.get(key)
+            if entry and entry.get("sig") == sig and part_mesh(part, kind) == mesh:
+                self.wanted_swaps.add(key)   # already done, and left alone so a nudge by hand in the editor stays
+                kept += 1
+                continue
+            was = entry["was"] if entry else model_state(part, kind, actor)
+            changed, problem = put_static_model(actor, part, mesh, block, was, self.level)
+            if problem:
+                problems[problem] = problems.get(problem, 0) + 1
+                if entry:
+                    self.wanted_swaps.add(key)
+                continue
+            swapped[key] = {"label": actor_label(actor), "was": was, "sig": sig, "model": name}
+            self.wanted_swaps.add(key)
+            done += 1
+        if done:
+            self.report.ok("%d thing%s called \"%s\" now look%s like %s." % (done, "" if done == 1 else "s", block.name, "s" if done == 1 else "", name))
+        for problem, count in sorted(problems.items()):
+            self.report.problem("%s: %d of the things called \"%s\" kept their old look: %s." % (self.who(block), count, block.name, problem))
+
+    def put_swaps_back(self):
+        """Things whose Swap block is gone get their old look, place and size back."""
+        swapped = self.mem["swapped"]
+        gone = [k for k in swapped if k not in self.wanted_swaps]
+        if not gone:
+            return
+        by_key = {}
+        for a in _eas().get_all_level_actors():
+            by_key[thing_key(a)] = a
+        labels, lost = {}, 0
+        for key in gone:
+            entry = swapped.pop(key)
+            actor = by_key.get(key)
+            part, kind = mesh_part(actor) if actor is not None else (None, None)
+            if part is None:
+                lost += 1
+                continue
+            try:
+                restore_model(part, entry["was"], actor)
+                labels[entry.get("label", "")] = labels.get(entry.get("label", ""), 0) + 1
+            except Exception as e:
+                self.report.note("\"%s\": its old look could not be put back (%s)." % (entry.get("label", key), str(e)[:100]))
+        for label, count in sorted(labels.items()):
+            self.report.ok("Put %d thing%s called \"%s\" back to the old look." % (count, "" if count == 1 else "s", label))
+        if lost:
+            self.report.note("%d thing%s with a swapped model %s no longer in the map, so there was nothing to put back." % (
+                lost, "" if lost == 1 else "s", "is" if lost == 1 else "are"))
 
     def do_spot(self, block):
         ident = self.ident(block)
@@ -1200,6 +1645,36 @@ class MapApplier(object):
             wanted["size"] = True
             self.remember(actor, "size", "%s, %s, %s" % tuple(vec_list(actor.get_actor_scale3d())))
         changed = self.transform(actor, block, point) or changed
+        model = block.get("model")
+        if model:
+            part, kind = mesh_part(actor)
+            mesh = self.find_model(block, model, kind) if part is not None else None
+            if part is None:
+                self.report.problem("%s: \"%s\" has no model to change." % (self.who(block), label))
+            elif mesh is not None:
+                entry = self.mem["changed"].setdefault(label, {})
+                if "model" not in entry:
+                    state = model_state(part, kind, actor)
+                    for memo, field in (("at", "at"), ("facing", "rot"), ("size", "size")):
+                        if memo in entry and field in state:        # this block moved it too: keep where it first stood
+                            state[field] = numbers(entry[memo])
+                    entry["model"] = json.dumps(state)
+                wanted["model"] = True
+                if kind == "skeletal":
+                    changed = put_character_model(actor, part, mesh, block) or changed
+                elif point is not None or block.get("facing", "face", "turn", "rotation", "size", "scale") is not None:
+                    if part_mesh(part, kind) != mesh:               # the block says where it goes: only the look changes
+                        part.set_static_mesh(mesh)
+                        try:
+                            part.set_editor_property("override_materials", [])
+                        except Exception:
+                            pass
+                        changed = True
+                else:
+                    did, problem = put_static_model(actor, part, mesh, block, json.loads(entry["model"]), self.level, ("model turn",))
+                    if problem:
+                        self.report.problem("%s: %s." % (self.who(block), problem))
+                    changed = did or changed
         tag_text = block.get("tags", "tag")
         if tag_text is not None:
             # Tags are added to the ones the thing already has. Only the ones added here are remembered, so
@@ -1220,7 +1695,7 @@ class MapApplier(object):
             if current != new_tags:
                 actor.tags = new_tags
                 changed = True
-        for key, value, line in block.rest(*(PLACE_KEYS + ("hidden", "hide"))):
+        for key, value, line in block.rest(*(PLACE_KEYS + MODEL_KEYS + ("hidden", "hide"))):
             target, last = walk(actor, key)
             name, current = get_prop(target, last) if target is not None else (None, None)
             memo = "prop:" + key
@@ -1251,10 +1726,15 @@ class MapApplier(object):
                 self.report.note("\"%s\" is no longer in the map, so it could not be put back the way it was." % label)
                 del self.mem["changed"][label]
                 continue
+            gone.sort(key=lambda k: k != "model")        # the look first: it also puts a thing back where it stood
             for key in gone:
                 old = entry[key]
                 try:
-                    if key == "at":
+                    if key == "model":
+                        part, kind = mesh_part(actor)
+                        if part is not None:
+                            restore_model(part, json.loads(old), actor)
+                    elif key == "at":
                         actor.set_actor_location(vec(numbers(old)), False, False)
                     elif key == "facing":
                         actor.set_actor_rotation(make_rot(numbers(old)), False)
@@ -1299,12 +1779,14 @@ class MapApplier(object):
     def run(self, blocks):
         handlers = {"add": self.do_add, "spot": self.do_spot, "route": self.do_route, "light": self.do_light,
                     "sound": self.do_sound, "area": self.do_area, "ghosts": self.do_ghosts,
-                    "change": self.do_change, "hide": lambda b: self.do_change(b, hide=True)}
+                    "change": self.do_change, "hide": lambda b: self.do_change(b, hide=True), "swap": self.do_swap}
         mine = set(v.lower() for v in self.mem["added"].values())
         names = [b.name.lower() for b in blocks]
         routes = tuple(b.name.lower() + " " for b in blocks if b.verb == "route")
+        swaps = [b.name.strip().lower() for b in blocks if b.verb == "swap"]
         self.level.load_labels(lambda label: label.lower() in mine or label.lower() in names
-                               or (routes and label.lower().startswith(routes) and label[-2:].isdigit()))
+                               or (routes and label.lower().startswith(routes) and label[-2:].isdigit())
+                               or any(fnmatch.fnmatchcase(label.lower(), pattern) for pattern in swaps))
         for block in blocks:
             try:
                 handlers[block.verb](block)
@@ -1312,6 +1794,7 @@ class MapApplier(object):
                 self.report.problem("%s: something went wrong inside the editor. The details are in the Output Log." % self.who(block))
                 unreal.log_error("[GameEdits] %s\n%s" % (self.who(block), traceback.format_exc()))
         self.put_back()
+        self.put_swaps_back()
         self.clear_out()
 
 
@@ -1330,7 +1813,27 @@ def apply_kinds(blocks, memory, report, assets):
         entry = memory["kinds"].setdefault(path, {})
         keep = wanted.setdefault(path, set())
         changed = False
-        for key, value, line in block.items:
+        model = block.get("model")
+        if model:
+            part, kind = mesh_part(cdo)
+            mesh, problem = assets.find(model, ("SkeletalMesh",) if kind == "skeletal" else ("StaticMesh",)) if part is not None else (None, "this kind of thing has no model to change")
+            if problem:
+                report.problem("%s, [Kind %s]: %s." % (block.source, block.name, problem))
+            else:
+                if "model" not in entry:
+                    entry["model"] = json.dumps(model_state(part, kind))
+                keep.add("model")
+                before = part_mesh(part, kind)
+                if kind == "skeletal":
+                    did = put_character_model(cdo, part, mesh, block)
+                else:
+                    did = before != mesh
+                    if did:
+                        part.set_static_mesh(mesh)
+                if did:
+                    changed = True
+                    report.ok("Every %s: now looks like %s." % (asset.get_name(), mesh.get_name()))
+        for key, value, line in block.rest(*MODEL_KEYS):
             target, last = walk(cdo, key)
             name, current = get_prop(target, last) if target is not None else (None, None)
             if name is not None and key not in entry:
@@ -1357,6 +1860,12 @@ def apply_kinds(blocks, memory, report, assets):
         if cls is not None:
             cdo = unreal.get_default_object(cls)
             for key in gone:
+                if key == "model":
+                    part, kind = mesh_part(cdo)
+                    if part is not None:
+                        restore_model(part, json.loads(entry[key]))
+                        report.ok("Every %s: has its old look back." % asset.get_name())
+                    continue
                 _, _, _, problem = set_prop(cdo, key, entry[key], assets)
                 if problem:
                     report.note("%s: could not put %s back (%s)." % (asset.get_name(), key, problem))
@@ -1525,21 +2034,42 @@ def import_sounds(memory, report):
                 report.problem("%s: could not be imported (%s)." % (key, str(e)[:120]))
 
 
+def model_files():
+    """Every model file in GameEdits/Models and one level of folders inside it: [(path, sub folder or "")]."""
+    out = []
+    for f in sorted(os.listdir(MODELS)):
+        path = os.path.join(MODELS, f)
+        if os.path.isdir(path):
+            out += [(os.path.join(path, g), f) for g in sorted(os.listdir(path)) if os.path.isfile(os.path.join(path, g))]
+        elif os.path.isfile(path):
+            out.append((path, ""))
+    return [(p, sub) for p, sub in out if os.path.splitext(p)[1].lower() in MODEL_FILES]
+
+
+def make_solid(mesh, path):
+    """A model that comes in with no shape to bump into gets one: its own surface."""
+    try:
+        setup = mesh.get_editor_property("body_setup")
+        if setup is not None and setup.get_editor_property("collision_trace_flag") != unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE:
+            setup.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+            unreal.EditorAssetLibrary.save_asset(path, only_if_is_dirty=False)
+    except Exception:
+        unreal.log_warning("[GameEdits] could not make %s solid:\n%s" % (path, traceback.format_exc()))
+
+
 def import_models(memory, report, assets):
     seen = memory["files"]
     if not os.path.isdir(MODELS):
         return
-    for f in sorted(os.listdir(MODELS)):
-        base, ext = os.path.splitext(f)
-        path = os.path.join(MODELS, f)
-        if ext.lower() not in MODEL_FILES or not os.path.isfile(path):
-            continue
+    ready = {}
+    for path, sub in model_files():
+        base, ext = os.path.splitext(os.path.basename(path))
         key, stamp = shown(path), stamp_of(path)
         if seen.get(key) == stamp:
             continue
         name = re.sub(r"[^A-Za-z0-9_]", "_", base)
         mesh_name = name if name.lower().startswith("sm_") else "SM_" + name
-        dest = MODEL_DEST + "/" + name
+        dest = MODEL_DEST + "/" + (re.sub(r"[^A-Za-z0-9_]", "_", sub) + "/" if sub else "") + name
         try:
             options = None
             if ext.lower() == ".fbx":
@@ -1552,15 +2082,38 @@ def import_models(memory, report, assets):
                 options.set_editor_property("mesh_type_to_import", unreal.FBXImportType.FBXIT_STATIC_MESH)
                 options.get_editor_property("static_mesh_import_data").set_editor_property("combine_meshes", True)
             got = import_file(path, dest, mesh_name, options)
-            meshes = [g for g in got if isinstance(unreal.EditorAssetLibrary.load_asset(g.split(".")[0]), unreal.StaticMesh)]
+            meshes = [g.split(".")[0] for g in got if isinstance(unreal.EditorAssetLibrary.load_asset(g.split(".")[0]), unreal.StaticMesh)]
             if not meshes:
-                report.problem("%s: Unreal imported it but no model came out. FBX and GLB files work best." % key)
+                # some importers do not say what they made: look in the folder the model was sent to
+                try:
+                    listed = [str(a).split(".")[0] for a in unreal.EditorAssetLibrary.list_assets(dest, recursive=True, include_folder=False)]
+                    meshes = [a for a in listed if isinstance(unreal.EditorAssetLibrary.load_asset(a), unreal.StaticMesh)]
+                except Exception:
+                    meshes = []
+            if not meshes:
+                report.problem("%s: Unreal took the file but no model came out yet. Choose Tools > Game Edits > Apply my edits now "
+                               "to try once more. FBX and GLB files work best." % key)
                 continue
+            wanted = dest + "/" + mesh_name
+            if wanted not in meshes and len(meshes) == 1 and not unreal.EditorAssetLibrary.does_asset_exist(wanted):
+                # some importers name the model after what is inside the file: give it the file's name
+                if unreal.EditorAssetLibrary.rename_asset(meshes[0], wanted):
+                    meshes = [wanted]
+            for m in meshes:
+                make_solid(unreal.EditorAssetLibrary.load_asset(m), m)
             seen[key] = stamp
             assets.index = None
-            report.ok("Model %s is ready. Use it with: thing = %s" % (mesh_name, name), changed=False)
+            if sub:
+                ready.setdefault(sub, []).append(name)
+            else:
+                report.ok("Model %s is ready. Use it with: thing = %s" % (mesh_name, name), changed=False)
         except Exception as e:
             report.problem("%s: could not be imported (%s)." % (key, str(e)[:120]))
+    for sub in sorted(ready):
+        names = ready[sub]
+        report.ok("%d model%s from Models/%s %s ready (%s%s)." % (
+            len(names), "" if len(names) == 1 else "s", sub, "is" if len(names) == 1 else "are",
+            ", ".join(names[:4]), " and more" if len(names) > 4 else ""), changed=False)
 
 
 # ------------------------------------------------------------------------------------------------ the lists
@@ -1569,7 +2122,8 @@ def write_lists(assets, level=None, name=""):
     """Writes the look-up lists the person copies names from."""
     try:
         things = assets.everything()
-        groups = (("MODELS (thing = ...)", ("StaticMesh",)), ("PEOPLE, GHOSTS AND WORKING THINGS (thing = ..., ghost = ..., [Kind ...])", ("Blueprint",)),
+        groups = (("MODELS (thing = ..., model = ...)", ("StaticMesh",)), ("PEOPLE, GHOSTS AND WORKING THINGS (thing = ..., ghost = ..., [Kind ...])", ("Blueprint",)),
+                  ("CHARACTER MODELS (model = ...)", ("SkeletalMesh",)), ("ANIMATIONS (Idle Animation = ...)", ("AnimSequence",)),
                   ("SOUNDS (sound = ...)", ("SoundWave", "SoundCue", "MetaSoundSource")))
         lines = ["Things you can use by name. Written by Game Edits on %s." % time.strftime("%d %B %Y, %H:%M"),
                  "Use the short name on the left. If two things share a name, use the full path on the right.", ""]
