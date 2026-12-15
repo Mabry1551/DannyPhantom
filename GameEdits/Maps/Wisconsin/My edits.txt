@@ -1,0 +1,23 @@
+# Edits for the map Wisconsin (the road trip to Vlad's castle). How to write them: see START HERE.txt in the GameEdits folder.
+# Names of everything in this map: Lists/Map Wisconsin.txt (made when the map is opened in the editor).
+# Lines starting with # do nothing. Take the # away from an example to try it.
+#
+# The map is made of stand-in shapes by Tools/ClaudeBridgeLib/road_trip.py. Running that script again rebuilds the
+# stand-in shapes, but the edits in this file are put back on top every time the map is opened.
+
+# More ghosts at the road stop, and let them roam further from the RV
+# [Change M12 Road Stop Ghosts]
+# Ghost Count = 5
+# Leash Radius = 3500
+
+# Give the Fenton RV at the road stop a real model once you have one (drop the file in GameEdits/Models first)
+# [Swap Fenton RV (road stop)]
+# model = Fenton_RV
+# fit = yes
+
+# A green glow over the castle doors
+# [Light Castle door glow]
+# at = 3000, 9800
+# height = 700
+# brightness = 12000
+# colour = ghost green
