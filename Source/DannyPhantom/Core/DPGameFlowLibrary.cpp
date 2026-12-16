@@ -12,6 +12,7 @@
 #include "UObject/UnrealType.h"
 #include "Components/Widget.h"
 #include "GameFramework/PlayerController.h"
+#include "GameMapsSettings.h"
 
 void UDPGameFlowLibrary::StartGameFromMainMenu(const UObject* WorldContextObject)
 {
@@ -60,6 +61,17 @@ static void GiveInputBackToGame(UWorld* World)
 			Missions->RequestGameInputAfterLoad();
 		}
 	}
+}
+
+bool UDPGameFlowLibrary::IsMainMenuMap(const UObject* WorldContextObject)
+{
+	const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull) : nullptr;
+	if (!World)
+	{
+		return false;
+	}
+	const FString Menu = FSoftObjectPath(UGameMapsSettings::GetGameDefaultMap()).GetLongPackageName();
+	return !Menu.IsEmpty() && UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()).Equals(Menu, ESearchCase::IgnoreCase);
 }
 
 void UDPGameFlowLibrary::ShowWidgetIfValid(UWidget* Widget)

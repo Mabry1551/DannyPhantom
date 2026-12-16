@@ -22,12 +22,23 @@ public:
 	static void Toggle(APlayerController* Player);
 	static bool IsOpen();
 
+	/**
+	 * Called for every key before anything else sees it (see DPInputDeviceSubsystem). While the map is up, its close
+	 * keys (B, Start, View, Esc, M, Backspace) close it even if something took the focus away from it; true if the
+	 * key was the map's.
+	 */
+	static bool HandleKeyWhileOpen(const FKeyEvent& Event);
+
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	virtual void NativeDestruct() override;
 
 private:
+	static bool IsCloseKey(const FKey& Key);
+	void CloseNow();
 	void BuildTree();
 	void Populate(APlayerController* Player);
 	void Restore();

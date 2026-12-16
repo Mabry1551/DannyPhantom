@@ -56,6 +56,7 @@ namespace
 
 int32 UDPCombatSubsystem::DefensiveSlot = 10;
 int64 UDPCombatSubsystem::OffensiveSlot = -1;
+bool UDPCombatSubsystem::bNoAttackPower = false;
 
 namespace
 {
@@ -124,6 +125,7 @@ void UDPCombatSubsystem::EquipOffensive(APawn* Player, int32 Number)
 	}
 	WritePowerList(Player, Wanted);
 	OffensiveSlot = Wanted;
+	bNoAttackPower = false;
 	if (ReadBool(Player, TEXT("isFightModeActive?")))
 	{
 		if (UFunction* Equip = Player->FindFunction(TEXT("EquipPower")))
@@ -566,6 +568,20 @@ void UDPCombatSubsystem::TickAttackMode(APawn* Player)
 		}
 	}
 	bWasFightMode = bFight;
+
+	// the thermos sits in Danny's hand whenever it is the picked power, in attack mode or not (so he can empty it at the portal)
+	if (const FObjectProperty* TP = FindFProperty<FObjectProperty>(Player->GetClass(), TEXT("Thermos")))
+	{
+		if (USceneComponent* ThermosPart = Cast<USceneComponent>(TP->GetObjectPropertyValue_InContainer(Player)))
+		{
+			const UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this);
+			const bool bShow = !bNoAttackPower && GetOffensiveNumber(Player) == 6 && ReadBool(Player, TEXT("HasThermos")) && !(Missions && Missions->IsCutscenePlaying());
+			if (ThermosPart->IsVisible() != bShow)
+			{
+				ThermosPart->SetVisibility(bShow, true);
+			}
+		}
+	}
 
 	const FBoolProperty* Attacking = FindFProperty<FBoolProperty>(Player->GetClass(), TEXT("isAttacking?"));
 	const float Now = GetWorld()->GetTimeSeconds();

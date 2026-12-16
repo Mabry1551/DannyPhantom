@@ -94,6 +94,10 @@ struct FDPObjective
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective", meta = (MultiLine = true))
 	FText TipOnComplete;
 
+	/** A game tip shown when this objective begins (after its DialogueOnStart, if any). Empty for none. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective", meta = (MultiLine = true))
+	FText TipOnStart;
+
 	/** A dark full-screen card with this line ("The next day") shown for a few seconds as the step begins. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
 	FText TimeCard;

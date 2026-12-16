@@ -366,7 +366,8 @@
    "at": [
     -47953,
     -27582
-   ]
+   ],
+   "unlock": "always"
   },
   {
    "name": "Nasty Burger",
@@ -374,7 +375,8 @@
    "at": [
     -35046,
     -46846
-   ]
+   ],
+   "unlock": "visit"
   },
   {
    "name": "Hot-dog cart",
@@ -382,7 +384,8 @@
    "at": [
     -38980,
     -40650
-   ]
+   ],
+   "unlock": "visit"
   },
   {
    "name": "The Park",
@@ -390,7 +393,8 @@
    "at": [
     -39500,
     -43750
-   ]
+   ],
+   "unlock": "visit"
   },
   {
    "name": "Bus: school",
@@ -398,7 +402,8 @@
    "at": [
     -22760,
     -43720
-   ]
+   ],
+   "unlock": "visit"
   },
   {
    "name": "Bus: beach",
@@ -406,15 +411,17 @@
    "at": [
     -22760,
     -45420
-   ]
+   ],
+   "unlock": "visit"
   },
   {
    "name": "Sam's house",
-   "kind": "place",
+   "kind": "house",
    "at": [
     -60642,
     -15436
-   ]
+   ],
+   "unlock": "map:SamsHouse"
   },
   {
    "name": "Mansion road",
@@ -422,7 +429,43 @@
    "at": [
     -14503,
     -31173
-   ]
+   ],
+   "unlock": "visit"
+  },
+  {
+   "name": "Tucker's house",
+   "kind": "house",
+   "at": [
+    -42964,
+    -24393
+   ],
+   "unlock": "map:TuckerHouse"
+  },
+  {
+   "name": "Paulina's house",
+   "kind": "house",
+   "at": [
+    -57495,
+    -16874
+   ],
+   "unlock": "map:PaulinaHouse"
+  },
+  {
+   "name": "Star's house",
+   "kind": "house",
+   "at": [
+    -63231,
+    -16667
+   ],
+   "unlock": "map:StarHouse"
   }
- ]
+ ],
+ "image": {
+  "texture": "/Game/UI/Map/T_TownMapTop.T_TownMapTop",
+  "center": [
+   -43500.0,
+   -34500.0
+  ],
+  "width": 67000
+ }
 }

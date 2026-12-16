@@ -2,6 +2,8 @@
 
 #include "Animation/AnimSequenceBase.h"
 #include "Bosses/DPEnergyWave.h"
+#include "Core/DPGameFlowLibrary.h"
+#include "GameFramework/PlayerController.h"
 
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
@@ -118,6 +120,19 @@ void ADPEmberBoss::UpdatePhase()
 		SetPhase(EDPEmberPhase::Hidden);
 		return;
 	}
+	// once the capture step is behind us she is gone for the rest of the mission (also after a reload)
+	for (int32 i = 0; i < Active->Objectives.Num(); ++i)
+	{
+		if (Active->Objectives[i].Type == EDPObjectiveType::Interact && Active->Objectives[i].TargetTag == CaptureTag)
+		{
+			if (Missions->GetCurrentObjectiveIndex() > i)
+			{
+				SetPhase(EDPEmberPhase::Hidden);
+				return;
+			}
+			break;
+		}
+	}
 	if (Missions->IsCurrentObjective(EDPObjectiveType::Custom, ShieldPhaseTag)) { SetPhase(EDPEmberPhase::Shielded); }
 	else if (Missions->IsCurrentObjective(EDPObjectiveType::Custom, SpeakerTag)) { SetPhase(EDPEmberPhase::Speakers); }
 	else if (Missions->IsCurrentObjective(EDPObjectiveType::Custom, ExposedPhaseTag)) { SetPhase(EDPEmberPhase::Exposed); }
@@ -133,6 +148,9 @@ void ADPEmberBoss::SetPhase(EDPEmberPhase NewPhase)
 		return;
 	}
 	Phase = NewPhase;
+	// while she performs, aim help (homing, lock-on) leaves her alone, so only a shot aimed at her on purpose fails the mission
+	if (Phase == EDPEmberPhase::Hidden || Phase == EDPEmberPhase::Performing) { Tags.Remove(TEXT("Enemy")); }
+	else { Tags.AddUnique(TEXT("Enemy")); }
 	const bool bVisible = Phase != EDPEmberPhase::Hidden;
 	SetActorHiddenInGame(!bVisible);
 	SetActorEnableCollision(bVisible);
@@ -315,11 +333,45 @@ void ADPEmberBoss::Recover()
 	ExposedHitCount = ExposedHits / 2;
 }
 
+void ADPEmberBoss::FailTooSoon()
+{
+	bFailing = true;
+	APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (APlayerController* PC = Player ? Cast<APlayerController>(Player->GetController()) : nullptr)
+	{
+		Player->DisableInput(PC);
+	}
+	if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
+	{
+		Missions->ShowCaught(NSLOCTEXT("DP", "MissionFailed", "MISSION FAILED"), TooSoonLine);
+	}
+	UE_LOG(LogDannyPhantom, Log, TEXT("Ember was attacked on stage before the trance was broken: mission failed, back to the checkpoint"));
+	GetWorldTimerManager().SetTimer(FailTimer, this, &ADPEmberBoss::FinishFail, 3.0f, false);
+}
+
+void ADPEmberBoss::FinishFail()
+{
+	if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
+	{
+		Missions->ShowCaught(FText::GetEmpty(), FText::GetEmpty());
+	}
+	UDPGameFlowLibrary::LoadQuickSave(this);
+}
+
 void ADPEmberBoss::ReceiveDPHit()
 {
 	UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this);
 	if (!Missions)
 	{
+		return;
+	}
+	if (bFailing)
+	{
+		return;
+	}
+	if ((Phase == EDPEmberPhase::Performing || Phase == EDPEmberPhase::Speakers) && !Missions->IsCutscenePlaying())
+	{
+		FailTooSoon();       // she is still on stage with the crowd under her spell
 		return;
 	}
 	if (Phase == EDPEmberPhase::Shielded)
@@ -514,6 +566,23 @@ void ADPEmberBoss::StartPulse(const FLinearColor& Colour, float RadiusCm, bool b
 	{
 		Dyn->SetVectorParameterValue(TEXT("Colour"), Colour);
 	}
+	// the pink Niagara bubble grows with it (its sphere is 100 cm across, like the mesh)
+	if (!PulseFX)
+	{
+		if (UNiagaraSystem* FX = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FX/Ember/NS_EmberShieldPulse.NS_EmberShieldPulse")))
+		{
+			PulseFX = NewObject<UNiagaraComponent>(this, TEXT("PulseFX"));
+			PulseFX->SetupAttachment(GetRootComponent());
+			PulseFX->SetAutoActivate(false);
+			PulseFX->SetAsset(FX);
+			PulseFX->RegisterComponent();
+		}
+	}
+	if (PulseFX)
+	{
+		PulseFX->SetWorldScale3D(FVector(0.5f));
+		PulseFX->Activate(true);
+	}
 	bPulseShowsDanny = bShowsDanny;
 	PulseTargetScale = RadiusCm / 50.f;          // the sphere mesh is 50 cm in radius
 	PulseAge = 0.f;
@@ -527,6 +596,7 @@ void ADPEmberBoss::GrowPulse()
 	PulseAge += 0.02f;
 	const float A = FMath::Clamp(PulseAge / 0.6f, 0.f, 1.f);
 	Pulse->SetWorldScale3D(FVector(FMath::Lerp(0.5f, PulseTargetScale, A)));
+	if (PulseFX) { PulseFX->SetWorldScale3D(FVector(FMath::Lerp(0.5f, PulseTargetScale, A))); }
 	if (A >= 0.5f && bPulseShowsDanny && bPulsePending)
 	{
 		bPulsePending = false;
@@ -538,6 +608,7 @@ void ADPEmberBoss::GrowPulse()
 	if (A >= 1.f)
 	{
 		Pulse->SetVisibility(false);
+		if (PulseFX) { PulseFX->Deactivate(); }
 		GetWorldTimerManager().ClearTimer(PulseGrowTimer);
 	}
 }

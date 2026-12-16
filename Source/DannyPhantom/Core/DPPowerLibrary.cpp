@@ -1,4 +1,5 @@
 #include "Core/DPPowerLibrary.h"
+#include "Combat/DPCombatSubsystem.h"
 
 #include "Blueprint/SlateBlueprintLibrary.h"
 #include "Blueprint/UserWidget.h"
@@ -67,6 +68,11 @@ bool UDPPowerLibrary::CanUsePowerByName(const UObject* WorldContextObject, const
 	if (!CanUseDPPower(WorldContextObject, Power))
 	{
 		return false;
+	}
+	if (UDPCombatSubsystem::HasNoAttackPower() && Power != EDPPower::None && Power != EDPPower::GoingGhost && Power != EDPPower::Flight
+		&& Power != EDPPower::Invisibility && Power != EDPPower::Intangibility && Power != EDPPower::EctoShield)
+	{
+		return false;       // the attack wheel was closed with nothing picked
 	}
 	if (Power == EDPPower::Thermos)
 	{

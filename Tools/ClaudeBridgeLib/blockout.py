@@ -68,6 +68,14 @@ class Build:
             m = ("Curtain", "Green", "Yellow", "Chalkboard")[k % 4]
             if dx: self.box(name + " Books", x0 + 10, x1 - 10, y0 - 3, y1 + 3, z0 + zz, z0 + zz + 45, m, folder, collide=False)
             else: self.box(name + " Books", x0 - 3, x1 + 3, y0 + 10, y1 - 10, z0 + zz, z0 + zz + 45, m, folder, collide=False)
+    def prop(self, name, kind, x, y, z0=0.0, yaw=0.0, folder="Props"):
+        """One of the reusable prop Blueprints (/Game/Props/<kind>/BP_<kind>), standing on the floor (or at z0)."""
+        a = eas.spawn_actor_from_class(eal.load_blueprint_class("/Game/Props/%s/BP_%s" % (kind, kind)), unreal.Vector(x, y, self.fz + z0), unreal.Rotator(0, 0, yaw))
+        a.set_actor_label(self._label(name)); a.set_folder_path(self.root + "/" + folder); self.n += 1; return a
+    def tree(self, name, x, y, s=1.0, kind="Round", folder="Garden"):
+        m = eal.load_asset("/Game/Environment/Trees/SM_Tree_" + kind); tb = m.get_bounds()
+        t = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(x, y, self.fz + (tb.box_extent.z - tb.origin.z) * s), unreal.Rotator(0, 0, 0))
+        t.static_mesh_component.set_static_mesh(m); t.set_actor_scale3d(unreal.Vector(s, s, s)); t.set_actor_label(self._label(name)); t.set_folder_path(self.root + "/" + folder); self.n += 1; return t
     def point(self, name, tag, x, y, z=100.0):
         t = eas.spawn_actor_from_class(unreal.TargetPoint, unreal.Vector(x, y, self.fz + z), unreal.Rotator(0, 0, 0)); t.set_actor_label(self._label(name)); t.tags = [tag]; t.set_folder_path(self.root + "/People"); return t
     def people(self, name, a, b, count, face_tag, walking=False, classes=None):

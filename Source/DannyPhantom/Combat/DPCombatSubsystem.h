@@ -59,6 +59,10 @@ public:
 	static int32 GetOffensiveNumber(const APawn* Player);
 	static int32 GetDefensiveNumber() { return DefensiveSlot; }
 
+	/** The attack wheel was closed with nothing picked: no attack power is ready (and the thermos goes away). */
+	static void ClearOffensive() { bNoAttackPower = true; }
+	static bool HasNoAttackPower() { return bNoAttackPower; }
+
 	/** Called when the lock-on button is pressed: if a lock was already on, it comes off. */
 	void LockButtonPressed();
 
@@ -154,6 +158,7 @@ private:
 	float ShieldDrain = -1.f;
 	static int32 DefensiveSlot;      // 8 invisibility, 9 intangibility, 10 shield (the power list's own numbering)
 	static int64 OffensiveSlot;      // the power list value of the last offensive pick, -1 before any
+	static bool bNoAttackPower;
 	float SlotsAge = 0.f;
 	int32 PendingOffensive = -1;     // read from the save; put back once the Blueprint has finished loading
 	int32 SavedOffensive = -2;

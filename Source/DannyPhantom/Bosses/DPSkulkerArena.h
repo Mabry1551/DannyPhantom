@@ -298,6 +298,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena")
 	float JackViewHalfAngle = 70.f;
 
+	/** Just the van to look at (e.g. parked at the house for the ride): no Jack, no cannon. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Arena")
+	bool bPropOnly = false;
+
 	void SetAwake(bool bNowAwake);
 	void CageJack(ADPSkulkerBoss* By, const FVector& FaceToward);
 	void FreeJack();
@@ -325,6 +329,12 @@ private:
 	float FireTimer = 0.f;
 	float ShoutTimer = -1.f;
 	TWeakObjectPtr<AActor> ShoutTarget;
+	bool bWasCannonTestStep = false;     // the "test the net cannon" step: a net flies when it is done
+	float CagedAt = -100.f;              // world time Jack was caged (the camera shows it first)
+	bool bJackSawPhantom = false;        // he shouts at the ghost once per caging
+	FTimerHandle CageViewTimer;
+	void EndCageView();
+	void TestFire();
 };
 
 /**

@@ -20,6 +20,7 @@
 #include "TimerManager.h"
 #include "UObject/UnrealType.h"
 #include "World/DPCitizens.h"
+#include "World/DPTraffic.h"
 #include "Reputation/DPReputationGlue.h"
 
 static TAutoConsoleVariable<int32> CVarDPSecretRule(TEXT("DP.SecretRule"), 1, TEXT("1: being seen changing form by someone who does not know the secret sends the player back to the last checkpoint. 0: off."));
@@ -53,6 +54,7 @@ namespace
 		if (Name.Contains(TEXT("Paulina"))) { return NSLOCTEXT("DP", "SawPaulina", "Paulina saw you change"); }
 		if (Name.Contains(TEXT("Lancer"))) { return NSLOCTEXT("DP", "SawLancer", "Mr. Lancer saw you change"); }
 		if (Name.Contains(TEXT("Student"))) { return NSLOCTEXT("DP", "SawStudent", "A student saw you change"); }
+		if (Name.Contains(TEXT("TrafficCar"))) { return NSLOCTEXT("DP", "SawDriver", "A driver saw you change"); }
 		return NSLOCTEXT("DP", "SawSomeone", "Someone saw you change");
 	}
 }
@@ -77,6 +79,10 @@ bool UDPSecretSubsystem::IsWitness(const AActor* Actor, const APawn* Player)
 	if (Actor->IsA<ADPCitizen>())
 	{
 		return true;
+	}
+	if (const ADPTrafficCar* Car = Cast<ADPTrafficCar>(Actor))
+	{
+		return !Car->bParked && !Car->IsWrecked();      // a driver behind the wheel (parked cars are empty)
 	}
 	const ACharacter* Character = Cast<ACharacter>(Actor);
 	if (!Character)
@@ -136,14 +142,15 @@ AActor* UDPSecretSubsystem::FindWitness(const APawn* Player, bool& bNear) const
 	const FString Map = UGameplayStatics::GetCurrentLevelName(World, true);
 	const float Range = (Map.Contains(TEXT("OpenWorld")) || Map.Contains(TEXT("Beach"))) ? SeeOutdoors : SeeIndoors;
 	const FVector Chest = Player->GetActorLocation() + FVector(0.f, 0.f, 40.f);
+	const bool bPhantom = ReadBool(Player, TEXT("GoneGhost?"));     // a glowing ghost gets noticed even by people who are running from him
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* A = *It;
-		if (!(A->IsA<ACharacter>() || A->IsA<ADPCitizen>()) || !IsWitness(A, Player))
+		if (!(A->IsA<ACharacter>() || A->IsA<ADPCitizen>() || A->IsA<ADPTrafficCar>()) || !IsWitness(A, Player))
 		{
 			continue;
 		}
-		const FVector Eyes = A->GetActorLocation() + FVector(0.f, 0.f, 60.f);
+		const FVector Eyes = A->GetActorLocation() + FVector(0.f, 0.f, A->IsA<ADPTrafficCar>() ? 120.f : 60.f);
 		const FVector To = Chest - Eyes;
 		const float Dist = To.Size();
 		if (Dist > Range * 1.5f)
@@ -151,7 +158,7 @@ AActor* UDPSecretSubsystem::FindWitness(const APawn* Player, bool& bNear) const
 			continue;
 		}
 		bNear = true;
-		if (Dist > Range || FVector::DotProduct(A->GetActorForwardVector(), To.GetSafeNormal()) < -0.17f)     // about 200 degrees in front of them
+		if (Dist > Range || (!bPhantom && FVector::DotProduct(A->GetActorForwardVector(), To.GetSafeNormal()) < -0.17f))     // about 200 degrees in front of them
 		{
 			continue;
 		}

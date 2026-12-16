@@ -25,7 +25,10 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Missions/DPDialogueSubsystem.h"
 #include "Missions/DPInteractableComponent.h"
+#include "Engine/GameInstance.h"
+#include "TimerManager.h"
 #include "Missions/DPMissionSubsystem.h"
 #include "Missions/DPMissionTypes.h"
 #include "UObject/ConstructorHelpers.h"
@@ -649,11 +652,20 @@ void ADPSeekerRocket::Tick(float DeltaSeconds)
 ADPJackCage::ADPJackCage()
 {
 	PrimaryActorTick.bCanEverTick = false;
-	UStaticMeshComponent* Box = MakeShape(this, TEXT("Cage"), TEXT("Cube"), FVector::ZeroVector, FVector(1.6f, 1.6f, 2.4f), TEXT("Glass"), false);
-	Box->SetCastShadow(false);
-	for (int32 i = 0; i < 4; ++i)
+	// Skulker's trap cage: a round metal base and lid, a ring of bars, a cross band, and his green tech light on top
+	UStaticMeshComponent* Base = MakeShape(this, TEXT("Cage"), TEXT("Cylinder"), FVector(0.f, 0.f, -112.f), FVector(2.1f, 2.1f, 0.16f), TEXT("Metal"), false);
+	Base->SetCastShadow(false);
+	MakeShape(this, TEXT("Lid"), TEXT("Cylinder"), FVector(0.f, 0.f, 120.f), FVector(2.1f, 2.1f, 0.12f), TEXT("Metal"), false);
+	MakeShape(this, TEXT("LidCap"), TEXT("Cone"), FVector(0.f, 0.f, 150.f), FVector(1.4f, 1.4f, 0.45f), TEXT("Metal"), false);
+	MakeShape(this, TEXT("Beacon"), TEXT("Sphere"), FVector(0.f, 0.f, 180.f), FVector(0.28f, 0.28f, 0.28f), TEXT("Green"), false);
+	for (int32 i = 0; i < 14; ++i)
 	{
-		MakeShape(this, *FString::Printf(TEXT("Bar%d"), i), TEXT("Cylinder"), FVector(i < 2 ? -80.f : 80.f, i % 2 ? -80.f : 80.f, 0.f), FVector(0.06f, 0.06f, 2.4f), TEXT("Metal"), false);
+		const float A = 2.f * PI * static_cast<float>(i) / 14.f;
+		MakeShape(this, *FString::Printf(TEXT("Bar%d"), i), TEXT("Cylinder"), FVector(FMath::Cos(A) * 96.f, FMath::Sin(A) * 96.f, 4.f), FVector(0.07f, 0.07f, 2.3f), TEXT("Metal"), false);
+	}
+	for (int32 i = 0; i < 2; ++i)
+	{
+		MakeShape(this, *FString::Printf(TEXT("Band%d"), i), TEXT("Cylinder"), FVector(0.f, 0.f, i == 0 ? -40.f : 50.f), FVector(1.98f, 1.98f, 0.05f), TEXT("Green"), false);
 	}
 	Interactable = CreateDefaultSubobject<UDPInteractableComponent>(TEXT("Interactable"));
 	Interactable->InteractTag = TEXT("JackCage");
@@ -702,7 +714,7 @@ FVector ADPStakeoutVan::GetCageWorldLocation() const
 
 void ADPStakeoutVan::BeginPlay()
 {
-	if (UClass* Class = JackClass.LoadSynchronous())
+	if (UClass* Class = bPropOnly ? nullptr : JackClass.LoadSynchronous())
 	{
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -764,11 +776,39 @@ void ADPStakeoutVan::CageJack(ADPSkulkerBoss* By, const FVector& FaceToward)
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	Cage = GetWorld()->SpawnActor<ADPJackCage>(ADPJackCage::StaticClass(), Spot + FVector(0.f, 0.f, 30.f), Face, Params);
 	if (Cage) { Cage->Van = this; }
+	CagedAt = GetWorld()->GetTimeSeconds();
+	bJackSawPhantom = false;
 	if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
 	{
-		Missions->ShowCallout(NSLOCTEXT("DP", "FreeDad", "FREE YOUR DAD"), NSLOCTEXT("DP", "FreeDadHow", "He must not see Phantom: go invisible, or come from behind"), FLinearColor(1.f, 0.75f, 0.2f));
+		Missions->ShowCallout(NSLOCTEXT("DP", "DadCaught", "SKULKER CAUGHT YOUR DAD"), NSLOCTEXT("DP", "FreeDadHow", "Get to the cage and open it before Skulker comes back for him"), FLinearColor(1.f, 0.75f, 0.2f));
+	}
+	// show it: the camera swings to the cage for a moment while Dad yells
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+	{
+		if (Cage) { PC->SetViewTargetWithBlend(Cage, 0.45f); }
+		GetWorldTimerManager().SetTimer(CageViewTimer, this, &ADPStakeoutVan::EndCageView, 2.8f, false);
+	}
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UDPDialogueSubsystem* Talk = GI->GetSubsystem<UDPDialogueSubsystem>()) { Talk->PlayDialogue(TEXT("M10_JackCaged")); }
 	}
 	UE_LOG(LogDannyPhantom, Log, TEXT("Jack is caged"));
+}
+
+void ADPStakeoutVan::EndCageView()
+{
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+	{
+		if (APawn* Pawn = PC->GetPawn()) { PC->SetViewTargetWithBlend(Pawn, 0.45f); }
+	}
+}
+
+void ADPStakeoutVan::TestFire()
+{
+	const FVector Muzzle = GetActorLocation() + GetActorForwardVector() * 280.f + FVector(0.f, 0.f, 255.f);
+	ADPNetProjectile::Throw(GetWorld(), Muzzle, GetActorForwardVector() * 1000.f + FVector(0.f, 0.f, 180.f), true, this);
+	UGameSoundLibrary::PlayGameSound(this, TEXT("NetCannon"), Muzzle, true);
+	UE_LOG(LogDannyPhantom, Log, TEXT("Net cannon test shot"));
 }
 
 void ADPStakeoutVan::FreeJack()
@@ -794,6 +834,19 @@ void ADPStakeoutVan::FreeJack()
 void ADPStakeoutVan::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (bPropOnly)
+	{
+		return;
+	}
+	if (const UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
+	{
+		const bool bCannonStep = Missions->IsCurrentObjective(EDPObjectiveType::Interact, TEXT("M10_CannonTest"));
+		if (bWasCannonTestStep && !bCannonStep && bInPlay)
+		{
+			TestFire();       // the test: a net really flies out over the field
+		}
+		bWasCannonTestStep = bCannonStep;
+	}
 	if (!bInPlay || !Jack)
 	{
 		return;
@@ -812,7 +865,7 @@ void ADPStakeoutVan::Tick(float DeltaSeconds)
 	}
 	if (bCaged)
 	{
-		// while caged he is watching: Phantom in his view gives the secret away
+		// while caged he is watching: he yells at Phantom if he sees him (changing form in front of him is still caught by the secret rule)
 		if (Player && PlayerBool(Player, TEXT("GoneGhost?")) && !PlayerBool(Player, TEXT("isInvisible?")))
 		{
 			const FVector Eyes = Jack->GetActorLocation() + FVector(0.f, 0.f, 60.f);
@@ -826,9 +879,14 @@ void ADPStakeoutVan::Tick(float DeltaSeconds)
 				Query.AddIgnoredActor(Player);
 				Query.AddIgnoredActor(this);
 				if (Cage) { Query.AddIgnoredActor(Cage); }
-				if (Angle < JackViewHalfAngle && !GetWorld()->LineTraceSingleByChannel(Hit, Eyes, Player->GetActorLocation(), ECC_Visibility, Query))
+				if (!bJackSawPhantom && GetWorld()->GetTimeSeconds() - CagedAt > 3.f && Angle < JackViewHalfAngle
+					&& !GetWorld()->LineTraceSingleByChannel(Hit, Eyes, Player->GetActorLocation(), ECC_Visibility, Query))
 				{
-					UDPSecretSubsystem::CatchNow(this, Jack);
+					// he sees the ghost boy (not a change of form, so the secret is safe): he just yells at him
+					bJackSawPhantom = true;
+					UGameInstance* GI = GetGameInstance();
+					UDPDialogueSubsystem* Talk = GI ? GI->GetSubsystem<UDPDialogueSubsystem>() : nullptr;
+					if (Talk && !Talk->IsPlaying()) { Talk->PlayDialogue(TEXT("M10_JackSeesPhantom")); }
 				}
 			}
 		}

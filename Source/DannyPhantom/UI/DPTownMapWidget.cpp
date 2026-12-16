@@ -1,4 +1,9 @@
 #include "UI/DPTownMapWidget.h"
+#include "Core/DPTownClock.h"
+#include "Combat/DPPowerWheel.h"
+#include "Engine/Texture2D.h"
+#include "Components/Image.h"
+#include "UI/DPMapDiscoverySubsystem.h"
 #include "Audio/SndGameSound.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -21,6 +26,9 @@
 #include "Reputation/DPReputationGlue.h"
 #include "Reputation/RepSubsystem.h"
 #include "Components/BoxComponent.h"
+#include "Engine/GameViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Widgets/SViewport.h"
 
 TWeakObjectPtr<UDPTownMapWidget> UDPTownMapWidget::Current;
 
@@ -43,13 +51,38 @@ bool UDPTownMapWidget::IsOpen()
 	return Current.IsValid() && Current->IsInViewport();
 }
 
+bool UDPTownMapWidget::IsCloseKey(const FKey& Key)
+{
+	return Key == EKeys::Escape || Key == EKeys::M || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right
+		|| Key == EKeys::Gamepad_Special_Left || Key == EKeys::Gamepad_Special_Right;
+}
+
+void UDPTownMapWidget::CloseNow()
+{
+	UGameSoundLibrary::PlayGameSound(this, TEXT("MenuBack"));
+	Restore();
+	RemoveFromParent();
+}
+
+bool UDPTownMapWidget::HandleKeyWhileOpen(const FKeyEvent& Event)
+{
+	UDPTownMapWidget* Map = Current.Get();
+	if (!Map || !Map->IsInViewport() || Map->bRestored || Event.IsRepeat() || !IsCloseKey(Event.GetKey()))
+	{
+		return false;
+	}
+	if (FPlatformTime::Seconds() - Map->OpenedAt > 0.25)       // a moment, so the press that opened it does not shut it
+	{
+		Map->CloseNow();
+	}
+	return true;
+}
+
 void UDPTownMapWidget::Toggle(APlayerController* Player)
 {
 	if (IsOpen())
 	{
-		UGameSoundLibrary::PlayGameSound(Player, TEXT("MenuBack"));
-		Current->Restore();
-		Current->RemoveFromParent();
+		Current->CloseNow();
 		return;
 	}
 	if (!Player || UGameplayStatics::IsGamePaused(Player))
@@ -59,6 +92,10 @@ void UDPTownMapWidget::Toggle(APlayerController* Player)
 	if (const UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(Player))
 	{
 		if (Missions->IsCutscenePlaying()) { return; }
+	}
+	if (UDPPowerWheelSubsystem* Wheel = UDPPowerWheelSubsystem::Get(Player))
+	{
+		Wheel->CancelWheel();      // a power wheel left open under the map would keep time slowed and the camera locked
 	}
 	UDPTownMapWidget* Map = CreateWidget<UDPTownMapWidget>(Player, UDPTownMapWidget::StaticClass());
 	if (!Map)
@@ -90,6 +127,9 @@ void UDPTownMapWidget::Restore()
 	if (APlayerController* Player = GetOwningPlayer())
 	{
 		UGameplayStatics::SetGamePaused(Player, false);
+		UGameplayStatics::SetGlobalTimeDilation(Player, 1.f);      // nothing else can be slowing time while the map was up
+		Player->SetIgnoreLookInput(false);
+		Player->SetIgnoreMoveInput(false);
 		Player->SetInputMode(FInputModeGameOnly());
 		Player->bShowMouseCursor = false;
 		Player->FlushPressedKeys();
@@ -104,14 +144,34 @@ void UDPTownMapWidget::NativeDestruct()
 
 FReply UDPTownMapWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	const FKey Key = InKeyEvent.GetKey();
-	if (FPlatformTime::Seconds() - OpenedAt > 0.25 && !InKeyEvent.IsRepeat()
-		&& (Key == EKeys::Escape || Key == EKeys::M || Key == EKeys::BackSpace || Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Left))
+	if (FPlatformTime::Seconds() - OpenedAt > 0.25 && !InKeyEvent.IsRepeat() && IsCloseKey(InKeyEvent.GetKey()))
 	{
-		Restore();
-		RemoveFromParent();
+		CloseNow();
 	}
 	return FReply::Handled();
+}
+
+FReply UDPTownMapWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	return FReply::Handled().SetUserFocus(TakeWidget(), EFocusCause::Mouse);      // a click on the map keeps the keys on the map
+}
+
+void UDPTownMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	// If the keys fell back to the game's view while the map is up (the game is paused and ignores them), take them back.
+	// Keys that went to some other window (the editor, during Play in the editor) are left alone.
+	if (bRestored || !FSlateApplication::IsInitialized() || HasAnyUserFocus() || HasFocusedDescendants())
+	{
+		return;
+	}
+	const UGameViewportClient* Client = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+	const TSharedPtr<SViewport> View = Client ? Client->GetGameViewportWidget() : nullptr;
+	const TSharedPtr<SWidget> Focused = FSlateApplication::Get().GetKeyboardFocusedWidget();
+	if (!Focused.IsValid() || (View.IsValid() && Focused.Get() == View.Get()))
+	{
+		SetKeyboardFocus();
+	}
 }
 
 TSharedRef<SWidget> UDPTownMapWidget::RebuildWidget()
@@ -137,7 +197,7 @@ void UDPTownMapWidget::BuildTree()
 	UTextBlock* Title = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Title"));
 	Title->SetFont(FCoreStyle::GetDefaultFontStyle("Bold", 30));
 	Title->SetColorAndOpacity(FSlateColor(FLinearColor(0.45f, 1.f, 0.45f)));
-	Title->SetText(NSLOCTEXT("DPMap", "Title", "TOWN MAP"));
+	Title->SetText(FText::Format(NSLOCTEXT("DPMap", "TitleTime", "TOWN MAP  \u00B7  {0}"), UDPTownClockSubsystem::GetTimeText(this)));     // (the game is paused while it is open)
 	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Title))
 	{
 		S->SetAnchors(FAnchors(0.5f, 0.f));
@@ -147,7 +207,7 @@ void UDPTownMapWidget::BuildTree()
 	}
 	UTextBlock* Hint = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Hint"));
 	Hint->SetFont(FCoreStyle::GetDefaultFontStyle("Regular", 15));
-	Hint->SetText(NSLOCTEXT("DPMap", "Hint", "North is up.   Green: haunted   Amber: contested   Blue: freed   Yellow: shop   White: bus stop        B / Esc / M: close"));
+	Hint->SetText(NSLOCTEXT("DPMap", "Hint", "North is up.   Places get their names once you find them.   Yellow: shop   White: bus stop   Pink: someone's house        B / Start / Esc / M: close"));
 	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Hint))
 	{
 		S->SetAnchors(FAnchors(0.5f, 1.f));
@@ -227,6 +287,31 @@ void UDPTownMapWidget::Populate(APlayerController* Player)
 	Scale = FMath::Min(MapSize.X / Span.X, MapSize.Y / Span.Y);
 	Pad = (MapSize - Span * Scale) * 0.5;
 	AddBox(TEXT("Ground"), MapSize * 0.5, Span * Scale, FLinearColor(0.07f, 0.12f, 0.08f, 0.9f), 0);
+	MapCanvas->SetClipping(EWidgetClipping::ClipToBounds);
+
+	// the town as it really looks, seen from above (baked into a texture by the map bake script)
+	bool bPhoto = false;
+	const TSharedPtr<FJsonObject>* Image = nullptr;
+	if (Data.IsValid() && Data->TryGetObjectField(TEXT("image"), Image) && Image && Image->IsValid())
+	{
+		FVector Centre;
+		const double Width = (*Image)->GetNumberField(TEXT("width"));
+		UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *(*Image)->GetStringField(TEXT("texture")));
+		if (Tex && Width > 0.0 && ReadPoint(*Image, TEXT("center"), Centre))
+		{
+			UImage* Photo = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("TownPhoto"));
+			Photo->SetBrushFromTexture(Tex);
+			Photo->SetColorAndOpacity(FLinearColor(0.85f, 0.85f, 0.85f, 1.f));
+			const FVector2D TopLeft = ToMap(FVector(Centre.X + Width * 0.5, Centre.Y - Width * 0.5, 0.0));
+			if (UCanvasPanelSlot* S = MapCanvas->AddChildToCanvas(Photo))
+			{
+				S->SetPosition(TopLeft);
+				S->SetSize(FVector2D(Width * Scale, Width * Scale));
+				S->SetZOrder(1);
+			}
+			bPhoto = true;
+		}
+	}
 
 	// zones, tinted by state
 	UDPZoneSubsystem* Zones = UDPZoneSubsystem::Get(Player);
@@ -242,16 +327,16 @@ void UDPTownMapWidget::Populate(APlayerController* Player)
 			const EDPZoneLook Look = Zones->GetZoneLook(A->Zone);
 			const FVector Extent = A->Area->GetScaledBoxExtent();
 			FLinearColor Tint = UDPZoneSubsystem::LookColour(Look);
-			Tint.A = Look == EDPZoneLook::Quiet ? 0.10f : 0.24f;
+			Tint.A = Look == EDPZoneLook::Quiet ? 0.06f : (bPhoto ? 0.16f : 0.24f);
 			const FVector2D Centre = ToMap(A->GetActorLocation());
-			AddBox(TEXT("Zone"), Centre, FVector2D(Extent.Y * 2.0 * Scale - 3.0, Extent.X * 2.0 * Scale - 3.0), Tint, 1);
+			AddBox(TEXT("Zone"), Centre, FVector2D(Extent.Y * 2.0 * Scale - 3.0, Extent.X * 2.0 * Scale - 3.0), Tint, 2);
 			AddLabel(TEXT("ZoneName"), FText::Format(NSLOCTEXT("DPMap", "ZoneLabel", "{0}\n{1}"), UDPZoneSubsystem::ZoneName(A->Zone), UDPZoneSubsystem::LookText(Look)),
 				Centre - FVector2D(0.0, Extent.X * Scale - 6.0), 11, UDPZoneSubsystem::LookColour(Look), 5);
 		}
 	}
 	// roads
 	const TArray<TSharedPtr<FJsonValue>>* Segments = nullptr;
-	if (Data.IsValid() && Data->TryGetArrayField(TEXT("segments"), Segments) && Segments)
+	if (!bPhoto && Data.IsValid() && Data->TryGetArrayField(TEXT("segments"), Segments) && Segments)      // the photo already shows the roads
 	{
 		for (const TSharedPtr<FJsonValue>& Value : *Segments)
 		{
@@ -265,25 +350,23 @@ void UDPTownMapWidget::Populate(APlayerController* Player)
 			}
 		}
 	}
-	// places
-	const TArray<TSharedPtr<FJsonValue>>* Places = nullptr;
-	if (Data.IsValid() && Data->TryGetArrayField(TEXT("pois"), Places) && Places)
+	// places: named once Danny has found them (houses stay off the map until he has been inside)
+	for (const FDPMapPlace& Place : UDPMapDiscoverySubsystem::GetPlaces())
 	{
-		for (const TSharedPtr<FJsonValue>& Value : *Places)
+		const FVector2D P = ToMap(Place.At);
+		if (!UDPMapDiscoverySubsystem::IsUnlocked(Player, Place))
 		{
-			const TSharedPtr<FJsonObject> Place = Value->AsObject();
-			FVector At;
-			if (!ReadPoint(Place, TEXT("at"), At))
+			if (Place.Kind != TEXT("house"))
 			{
-				continue;
+				AddLabel(TEXT("Unknown"), NSLOCTEXT("DPMap", "Unknown", "?"), P - FVector2D(0.0, 9.0), 13, FLinearColor(0.75f, 0.75f, 0.75f, 0.8f), 6);
 			}
-			const FString Kind = Place->GetStringField(TEXT("kind"));
-			const FLinearColor Colour = Kind == TEXT("shop") ? FLinearColor(1.f, 0.85f, 0.2f) : Kind == TEXT("bus") ? FLinearColor(1.f, 1.f, 1.f)
-				: Kind == TEXT("home") ? FLinearColor(0.4f, 1.f, 0.5f) : FLinearColor(0.8f, 0.7f, 1.f);
-			const FVector2D P = ToMap(At);
-			AddBox(TEXT("Place"), P, FVector2D(11.0, 11.0), Colour, 6);
-			AddLabel(TEXT("PlaceName"), FText::FromString(Place->GetStringField(TEXT("name"))), P + FVector2D(0.0, 7.0), 10, Colour, 7);
+			continue;
 		}
+		const FLinearColor Colour = Place.Kind == TEXT("shop") ? FLinearColor(1.f, 0.85f, 0.2f) : Place.Kind == TEXT("bus") ? FLinearColor(1.f, 1.f, 1.f)
+			: Place.Kind == TEXT("home") ? FLinearColor(0.4f, 1.f, 0.5f) : Place.Kind == TEXT("house") ? FLinearColor(1.f, 0.55f, 0.85f) : FLinearColor(0.8f, 0.7f, 1.f);
+		AddBox(TEXT("PlaceShadow"), P, FVector2D(15.0, 15.0), FLinearColor(0.f, 0.f, 0.f, 0.7f), 6);
+		AddBox(TEXT("Place"), P, FVector2D(11.0, 11.0), Colour, 7);
+		AddLabel(TEXT("PlaceName"), FText::FromString(Place.Name), P + FVector2D(0.0, 8.0), 11, Colour, 7);
 	}
 	// the current objective
 	if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(Player))

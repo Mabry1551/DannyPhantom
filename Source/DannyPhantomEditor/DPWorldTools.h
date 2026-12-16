@@ -30,6 +30,34 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
 	static int32 SetNiagaraRendererMaterial(class UNiagaraSystem* System, class UMaterialInterface* Material);
 
+	/** Makes a new Niagara system asset holding copies of these emitters (the engine's emitter templates, say). */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static class UNiagaraSystem* CreateNiagaraSystem(const FString& PackagePath, const FString& Name, const TArray<class UNiagaraEmitter*>& Emitters);
+
+	/** Every tunable number of a Niagara system's modules, one "emitter|name|type|value" line each. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static TArray<FString> GetNiagaraRapidParameters(class UNiagaraSystem* System);
+
+	/** Sets a module number by its full name (as GetNiagaraRapidParameters lists it); Values: 1 to 4 numbers. Returns how many places it was set. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static int32 SetNiagaraRapidParameter(class UNiagaraSystem* System, const FString& Name, const TArray<float>& Values);
+
+	/** Sets a property of one emitter (bLocalSpace, CalculateBoundsMode, FixedBounds...) from text. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static bool SetNiagaraEmitterProperty(class UNiagaraSystem* System, const FString& Emitter, const FString& Property, const FString& Value);
+
+	/** Sets a property of every renderer of one emitter (Material, Alignment, FacingMode, SortMode...) from text. Returns how many were set. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static int32 SetNiagaraRendererProperty(class UNiagaraSystem* System, const FString& Emitter, const FString& Property, const FString& Value);
+
+	/** Sets a property of the system itself (bFixedBounds, FixedBounds, WarmupTime...) from text. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static bool SetNiagaraSystemProperty(class UNiagaraSystem* System, const FString& Property, const FString& Value);
+
+	/** Recompiles a Niagara system after changes and marks it to save. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static void CompileNiagaraSystem(class UNiagaraSystem* System);
+
 	/** The Level Blueprint of the map open in the editor. */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
 	static class UBlueprint* GetLevelBlueprint();

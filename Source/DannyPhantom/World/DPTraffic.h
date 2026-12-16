@@ -44,11 +44,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Traffic")
 	TObjectPtr<ADPJunction> EndJunction;
 
+	/** This lane runs into a tunnel at the edge of town: cars drive on into the dark and are gone (no turning round). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Traffic")
+	bool bEndsInTunnel = false;
+
 	/** The lanes a car may take from the end of this one. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Traffic")
 	TArray<TObjectPtr<ADPTrafficLane>> Next;
 
 	static TArray<TWeakObjectPtr<ADPTrafficLane>>& All();
+
+	/** The lane a car parked at Spot (on the kerb, facing along the street) pulls out onto, and how far along it Spot is. */
+	static ADPTrafficLane* FindLaneBeside(const FTransform& Spot, float& OutAlong);
+
+	/**
+	 * The shortest way by road from FromAlong on From to ToAlong on To: the lanes in order, starting with From.
+	 * False if there is none. Tunnel lanes are never used on the way.
+	 */
+	static bool FindRoute(ADPTrafficLane* From, float FromAlong, ADPTrafficLane* To, float ToAlong, TArray<ADPTrafficLane*>& OutLanes, float MinAhead = 0.f);
 
 protected:
 	virtual void BeginPlay() override;
@@ -227,6 +240,24 @@ public:
 	void StartOn(ADPTrafficLane* Lane, float Distance);
 	virtual void Tick(float DeltaSeconds) override;
 
+	/** Belongs to a townsperson (DPTownLife): the traffic system never clears it away and it does not count as traffic. */
+	bool bResident = false;
+
+	/**
+	 * A townsperson drives off from where the car is parked: pulls out onto Route[0] at StartAlong, follows the lanes in
+	 * Route, and on the last one pulls in to Spot (StopAt along it) and parks there.
+	 */
+	void DriveRoute(const TArray<ADPTrafficLane*>& Route, float StartAlong, float StopAt, const FTransform& Spot);
+
+	/** Parked here (moved straight there; also where it comes back to once mended). */
+	void ParkAt(const FTransform& Spot);
+
+	/** It has pulled in at the end of its route and stopped. */
+	bool HasArrived() const { return bArrived; }
+
+	/** The kerb-side door, where its driver gets in and out. */
+	FVector GetKerbDoor() const;
+
 	/** Danny's shots wreck it: takes this much off its toughness (row CarToughness in the balance table). */
 	void TakeHit(float Damage, const FVector& From);
 
@@ -244,6 +275,19 @@ protected:
 private:
 	void ChooseNext();
 	void BeginTurn(float Carry);
+	void MakeCurve(const FVector& P0, const FVector& D0, const FVector& P3, const FVector& D3, float Reach);
+	void BeginPullIn();
+	void FinishPullIn();
+	void TickManoeuvre(float DeltaSeconds);
+
+	enum class EManoeuvre : uint8 { None, PullOut, PullIn };
+	EManoeuvre Manoeuvre = EManoeuvre::None;
+	TArray<TWeakObjectPtr<ADPTrafficLane>> Route;
+	int32 RouteAt = 0;
+	float StopAt = -1.f;
+	float PullOutAlong = 0.f;
+	FTransform ParkSpot;
+	bool bArrived = false;
 	FVector TurnPoint(float Distance, FVector& OutDirection) const;
 	void Place();
 	float GapAhead() const;

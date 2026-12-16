@@ -31,6 +31,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Game", meta = (WorldContext = "WorldContextObject"))
 	static void LoadQuickSave(const UObject* WorldContextObject);
 
+	/** True on the main menu map (the game's start-up map in Project Settings > Maps & Modes). */
+	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Game", meta = (WorldContext = "WorldContextObject"))
+	static bool IsMainMenuMap(const UObject* WorldContextObject);
+
 	/** Shows a widget if there is one (does nothing for an empty reference). */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Game")
 	static void ShowWidgetIfValid(class UWidget* Widget);

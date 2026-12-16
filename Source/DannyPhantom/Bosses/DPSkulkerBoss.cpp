@@ -1,4 +1,5 @@
 #include "Bosses/DPSkulkerBoss.h"
+#include "Animation/AnimationAsset.h"
 
 #include "Bosses/DPSkulkerArena.h"
 #include "Combat/DPCombatSubsystem.h"
@@ -98,9 +99,36 @@ void ADPSkulkerBoss::BeginPlay()
 		Missions->OnMissionStarted.AddDynamic(this, &ADPSkulkerBoss::HandleMissionEvent);
 		Missions->OnMissionCompleted.AddDynamic(this, &ADPSkulkerBoss::HandleMissionEvent);
 	}
+	// his idle, if one has been imported (Characters/Skulker/Animations/A_Skulker_Idle); the shooting loop otherwise
+	IdleAnim = LoadObject<UAnimationAsset>(nullptr, TEXT("/Game/Characters/Skulker/Animations/A_Skulker_Idle.A_Skulker_Idle"), nullptr, LOAD_Quiet | LOAD_NoWarn);
+	ShootAnim = LoadObject<UAnimationAsset>(nullptr, TEXT("/Game/Characters/Skulker/Animations/A_Skulker_Shoot.A_Skulker_Shoot"), nullptr, LOAD_Quiet | LOAD_NoWarn);
 	Phase = EDPSkulkerPhase::Hunt;       // so the first SetPhase applies
 	SetPhase(EDPSkulkerPhase::Hidden);
 	UpdatePhase();
+}
+
+void ADPSkulkerBoss::TickAnimation()
+{
+	UAnimationAsset* Want = (IdleAnim && GetWorld()->GetTimeSeconds() - LastShotTime > 1.2f) ? IdleAnim.Get() : ShootAnim.Get();
+	if (Want && Want != PlayingAnim && !GetMesh()->GetAnimClass())
+	{
+		PlayingAnim = Want;
+		GetMesh()->PlayAnimation(Want, true);
+	}
+}
+
+void ADPSkulkerBoss::BeginSkirmishExit()
+{
+	bSkirmishExit = true;
+	SkirmishExitTime = 0.f;
+	SetActorEnableCollision(false);
+	SetCloaked(false);
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	const FVector Away = Player ? (GetActorLocation() - Player->GetActorLocation()).GetSafeNormal2D() : GetActorForwardVector();
+	EscapeDir = (Away * 0.6f + FVector::UpVector).GetSafeNormal();
+	SetJetFlare(2.2f);
+	if (UDPCombatSubsystem* Combat = UDPCombatSubsystem::Get(this)) { Combat->Flash(this, FLinearColor(1.f, 0.5f, 0.05f), 1.0f); }
+	UE_LOG(LogDannyPhantom, Log, TEXT("Skulker jets away after the first meeting"));
 }
 
 void ADPSkulkerBoss::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -153,7 +181,11 @@ void ADPSkulkerBoss::UpdatePhase()
 		if (!bRecovered) { SetPhase(EDPSkulkerPhase::Weakened); }
 		else if (!IsInFight()) { SetPhase(EDPSkulkerPhase::Overclock); }
 	}
-	else
+	else if (Phase == EDPSkulkerPhase::Skirmish && !bSkirmishExit)
+	{
+		BeginSkirmishExit();          // the first meeting is over: he flies off rather than blinking out
+	}
+	else if (!bSkirmishExit)
 	{
 		SetPhase(EDPSkulkerPhase::Hidden);
 	}
@@ -437,6 +469,7 @@ void ADPSkulkerBoss::FireShotAt(const FVector& Target)
 	Params.Owner = this;
 	Params.Instigator = this;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	LastShotTime = GetWorld()->GetTimeSeconds();
 	if (AActor* Shot = GetWorld()->SpawnActor<AActor>(ShotClass, From, (Target - From).Rotation(), Params))
 	{
 		IgnoreEachOther(Shot);
@@ -751,6 +784,19 @@ void ADPSkulkerBoss::Tick(float DeltaSeconds)
 	}
 	if (Phase == EDPSkulkerPhase::Hidden)
 	{
+		return;
+	}
+	TickAnimation();
+	if (bSkirmishExit)
+	{
+		SkirmishExitTime += DeltaSeconds;
+		const float Speed = 600.f + 3800.f * FMath::Min(SkirmishExitTime / 0.7f, 1.f);
+		SetActorLocation(GetActorLocation() + EscapeDir * Speed * DeltaSeconds, false);
+		if (SkirmishExitTime >= 1.8f)
+		{
+			bSkirmishExit = false;
+			SetPhase(EDPSkulkerPhase::Hidden);
+		}
 		return;
 	}
 	ACharacter* Player = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(this, 0));

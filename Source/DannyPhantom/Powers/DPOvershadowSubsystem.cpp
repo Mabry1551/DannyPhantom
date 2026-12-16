@@ -1,4 +1,7 @@
 #include "Powers/DPOvershadowSubsystem.h"
+#include "TimerManager.h"
+#include "Materials/MaterialInterface.h"
+#include "Engine/SkeletalMesh.h"
 
 #include "AIController.h"
 #include "Animation/AnimationAsset.h"
@@ -83,6 +86,119 @@ bool UDPOvershadowSubsystem::IsOvershadowing(const UObject* WorldContextObject)
 {
 	const UDPOvershadowSubsystem* Self = Get(WorldContextObject);
 	return Self && Self->State != EState::None;
+}
+
+namespace
+{
+	// a person carried through a door while Danny is inside them (kept across the map change)
+	struct FCarriedHost
+	{
+		bool bPending = false;
+		FName Owner;
+		TSoftObjectPtr<USkeletalMesh> Mesh;
+		TArray<TSoftObjectPtr<UMaterialInterface>> Materials;
+		TSoftObjectPtr<UAnimationAsset> Idle;
+		TSoftObjectPtr<UAnimationAsset> Walk;
+		FTransform MeshRelative;
+	};
+	FCarriedHost GCarried;
+}
+
+AActor* UDPOvershadowSubsystem::GetHostActor(const UObject* WorldContextObject)
+{
+	const UDPOvershadowSubsystem* Self = Get(WorldContextObject);
+	return (Self && Self->State != EState::None) ? Self->Host.Get() : nullptr;
+}
+
+FName UDPOvershadowSubsystem::GetHostOwner(const UObject* WorldContextObject)
+{
+	if (const AActor* H = GetHostActor(WorldContextObject))
+	{
+		for (const FName& Tag : H->Tags)
+		{
+			const FString T = Tag.ToString();
+			if (T.StartsWith(TEXT("Owner:"))) { return FName(*T.Mid(6)); }
+		}
+	}
+	return NAME_None;
+}
+
+void UDPOvershadowSubsystem::CarryHostThroughDoor()
+{
+	const FName Owner = GetHostOwner(this);
+	const ACharacter* C = Cast<ACharacter>(Host.Get());
+	if (State != EState::Inside || Owner.IsNone() || !C)
+	{
+		return;
+	}
+	GCarried = FCarriedHost();
+	GCarried.bPending = true;
+	GCarried.Owner = Owner;
+	USkeletalMeshComponent* M = C->GetMesh();
+	GCarried.Mesh = M->GetSkeletalMeshAsset();
+	for (int32 i = 0; i < M->GetNumMaterials(); ++i) { GCarried.Materials.Add(M->GetMaterial(i)); }
+	GCarried.MeshRelative = M->GetRelativeTransform();
+	if (const ADPStoryNPC* Story = Cast<ADPStoryNPC>(C))
+	{
+		GCarried.Idle = Story->IdleAnimation.Get();
+		GCarried.Walk = Story->WalkAnimation.Get();
+	}
+	UE_LOG(LogDannyPhantom, Log, TEXT("Overshadow: %s comes along through the door"), *Owner.ToString());
+}
+
+void UDPOvershadowSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	if (GCarried.bPending)
+	{
+		InWorld.GetTimerManager().SetTimer(CarryTimer, FTimerDelegate::CreateUObject(this, &UDPOvershadowSubsystem::ResumeCarry), 0.8f, false);
+	}
+}
+
+void UDPOvershadowSubsystem::ResumeCarry()
+{
+	ACharacter* Player = GetDanny();
+	if (!GCarried.bPending || !Player)
+	{
+		return;
+	}
+	GCarried.bPending = false;
+	const FName OwnerTag(*(TEXT("Owner:") + GCarried.Owner.ToString()));
+	AActor* Target = nullptr;
+	for (TActorIterator<AActor> It(GetWorld()); It && !Target; ++It)
+	{
+		if (It->ActorHasTag(OwnerTag)) { Target = *It; }       // they live in this map: it is them
+	}
+	const FVector At = Player->GetActorLocation() + Player->GetActorForwardVector() * 60.f;
+	if (!Target)
+	{
+		// not placed here: the person Danny carried in walks in with him
+		ADPStoryNPC* Copy = GetWorld()->SpawnActorDeferred<ADPStoryNPC>(ADPStoryNPC::StaticClass(), FTransform(Player->GetActorRotation(), At), nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Copy)
+		{
+			return;
+		}
+		Copy->Tags.Add(OwnerTag);
+		Copy->Tags.Add(TEXT("CanOvershadow"));
+		Copy->IdleAnimation = GCarried.Idle.LoadSynchronous();
+		Copy->WalkAnimation = GCarried.Walk.LoadSynchronous();
+		USkeletalMeshComponent* M = Copy->GetMesh();
+		M->SetSkeletalMeshAsset(GCarried.Mesh.LoadSynchronous());
+		M->SetRelativeTransform(GCarried.MeshRelative);
+		for (int32 i = 0; i < GCarried.Materials.Num(); ++i) { M->SetMaterial(i, GCarried.Materials[i].LoadSynchronous()); }
+		Copy->FinishSpawning(FTransform(Player->GetActorRotation(), At));
+		Target = Copy;
+	}
+	else
+	{
+		Target->SetActorLocationAndRotation(At, Player->GetActorRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+		if (ACharacter* C = Cast<ACharacter>(Target))
+		{
+			for (int32 i = 0; i < GCarried.Materials.Num(); ++i) { C->GetMesh()->SetMaterial(i, GCarried.Materials[i].LoadSynchronous()); }      // same clothes
+		}
+	}
+	StartOn(Player, Target);
+	StateTime = 100.f;       // straight in: he was already inside them
 }
 
 bool UDPOvershadowSubsystem::IsHost(const AActor* Actor)
@@ -193,6 +309,11 @@ void UDPOvershadowSubsystem::ButtonPressed()
 	{
 		return;
 	}
+	StartOn(Player, Target);
+}
+
+void UDPOvershadowSubsystem::StartOn(ACharacter* Player, AActor* Target)
+{
 	Danny = Player;
 	Host = Target;
 	HostHalf = Target->GetSimpleCollisionHalfHeight();

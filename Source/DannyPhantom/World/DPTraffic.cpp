@@ -66,6 +66,121 @@ void ADPTrafficLane::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+ADPTrafficLane* ADPTrafficLane::FindLaneBeside(const FTransform& Spot, float& OutAlong)
+{
+	const FVector Where = Spot.GetLocation();
+	const FVector Facing = Spot.GetRotation().GetForwardVector().GetSafeNormal2D();
+	ADPTrafficLane* Best = nullptr;
+	float BestDist = 900.f;           // the kerb is a few metres from the lane, never more
+	OutAlong = 0.f;
+	for (const TWeakObjectPtr<ADPTrafficLane>& Weak : All())
+	{
+		ADPTrafficLane* L = Weak.Get();
+		if (!L || !L->Spline)
+		{
+			continue;
+		}
+		const float Key = L->Spline->FindInputKeyClosestToWorldLocation(Where);
+		const FVector P = L->Spline->GetLocationAtSplineInputKey(Key, ESplineCoordinateSpace::World);
+		const FVector D = L->Spline->GetDirectionAtSplineInputKey(Key, ESplineCoordinateSpace::World).GetSafeNormal2D();
+		const float Dist = FVector::Dist2D(P, Where);
+		if (Dist < BestDist && FVector::DotProduct(D, Facing) > 0.7f)        // the lane on the car's own side of the street
+		{
+			Best = L;
+			BestDist = Dist;
+			OutAlong = L->Spline->GetDistanceAlongSplineAtSplineInputKey(Key);
+		}
+	}
+	return Best;
+}
+
+bool ADPTrafficLane::FindRoute(ADPTrafficLane* From, float FromAlong, ADPTrafficLane* To, float ToAlong, TArray<ADPTrafficLane*>& OutLanes, float MinAhead)
+{
+	OutLanes.Reset();
+	if (!From || !To)
+	{
+		return false;
+	}
+	if (From == To && ToAlong > FromAlong + MinAhead)
+	{
+		OutLanes.Add(From);           // further along the same lane (otherwise: round the block and back to it)
+		return true;
+	}
+	// shortest way round the lanes (a node is "at the end of this lane"); arriving on To costs only the part up to ToAlong
+	TMap<ADPTrafficLane*, float> Cost;
+	TMap<ADPTrafficLane*, ADPTrafficLane*> Prev;
+	TSet<ADPTrafficLane*> Done;
+	TArray<ADPTrafficLane*> Open;
+	Cost.Add(From, From->Spline->GetSplineLength() - FromAlong);
+	Open.Add(From);
+	float BestGoal = TNumericLimits<float>::Max();
+	ADPTrafficLane* GoalPrev = nullptr;
+	while (Open.Num() > 0)
+	{
+		int32 Pick = 0;
+		for (int32 i = 1; i < Open.Num(); ++i) { if (Cost[Open[i]] < Cost[Open[Pick]]) { Pick = i; } }
+		ADPTrafficLane* U = Open[Pick];
+		Open.RemoveAtSwap(Pick);
+		if (Done.Contains(U))
+		{
+			continue;
+		}
+		Done.Add(U);
+		const float CU = Cost[U];
+		if (CU >= BestGoal)
+		{
+			break;
+		}
+		for (ADPTrafficLane* N : U->Next)
+		{
+			if (!N || !N->Spline)
+			{
+				continue;
+			}
+			if (N == To && CU + ToAlong < BestGoal)
+			{
+				BestGoal = CU + ToAlong;
+				GoalPrev = U;
+			}
+			if (N->bEndsInTunnel || Done.Contains(N))
+			{
+				continue;
+			}
+			const float CN = CU + N->Spline->GetSplineLength();
+			const float* Known = Cost.Find(N);
+			if (!Known || CN < *Known)
+			{
+				Cost.Add(N, CN);
+				Prev.Add(N, U);
+				Open.Add(N);
+			}
+		}
+	}
+	if (!GoalPrev)
+	{
+		return false;
+	}
+	TArray<ADPTrafficLane*> Back;
+	for (ADPTrafficLane* L = GoalPrev; L; L = (L == From) ? nullptr : Prev.FindRef(L))
+	{
+		Back.Add(L);
+		if (Back.Num() > 256)
+		{
+			return false;
+		}
+	}
+	if (Back.Num() == 0 || Back.Last() != From)
+	{
+		return false;
+	}
+	for (int32 i = Back.Num() - 1; i >= 0; --i)
+	{
+		OutLanes.Add(Back[i]);
+	}
+	OutLanes.Add(To);
+	return true;
+}
+
 // ---- car -----------------------------------------------------------------------------------------------------
 
 ADPTrafficCar::ADPTrafficCar()
@@ -151,6 +266,25 @@ void ADPTrafficCar::ChooseNext()
 	{
 		return;
 	}
+	if (L->bEndsInTunnel)
+	{
+		TurnSpeed = L->SpeedLimit;       // no turn ahead: on into the tunnel at full speed
+		return;
+	}
+	auto SpeedForTurn = [this, L](const ADPTrafficLane* N)
+	{
+		const FVector A = L->Spline->GetDirectionAtDistanceAlongSpline(L->Spline->GetSplineLength(), ESplineCoordinateSpace::World);
+		const FVector B = N->Spline->GetDirectionAtDistanceAlongSpline(0.f, ESplineCoordinateSpace::World);
+		const float Dot = FVector::DotProduct(A.GetSafeNormal2D(), B.GetSafeNormal2D());
+		TurnSpeed = Dot > 0.9f ? FMath::Min(L->SpeedLimit, 620.f) : (Dot < -0.5f ? 170.f : 320.f);     // straight on, U-turn, or a corner
+	};
+	if (Route.Num() > 0)
+	{
+		// a townsperson going somewhere: the next lane of their way
+		NextLane = Route.IsValidIndex(RouteAt + 1) ? Route[RouteAt + 1].Get() : nullptr;
+		if (const ADPTrafficLane* N = NextLane.Get()) { SpeedForTurn(N); }
+		return;
+	}
 	TArray<ADPTrafficLane*> Ways;
 	for (ADPTrafficLane* N : L->Next) { if (N) { Ways.Add(N); } }
 	if (Ways.Num() == 0)
@@ -166,10 +300,7 @@ void ADPTrafficCar::ChooseNext()
 	if (Ways.Num() > 0)
 	{
 		NextLane = Ways[FMath::RandRange(0, Ways.Num() - 1)];
-		const FVector A = L->Spline->GetDirectionAtDistanceAlongSpline(L->Spline->GetSplineLength(), ESplineCoordinateSpace::World);
-		const FVector B = NextLane->Spline->GetDirectionAtDistanceAlongSpline(0.f, ESplineCoordinateSpace::World);
-		const float Dot = FVector::DotProduct(A.GetSafeNormal2D(), B.GetSafeNormal2D());
-		TurnSpeed = Dot > 0.9f ? FMath::Min(L->SpeedLimit, 620.f) : (Dot < -0.5f ? 170.f : 320.f);     // straight on, U-turn, or a corner
+		SpeedForTurn(NextLane.Get());
 	}
 }
 
@@ -190,6 +321,14 @@ void ADPTrafficCar::BeginTurn(float Carry)
 	const float Span = FVector::Dist(P0, P3);
 	const float Dot = FVector::DotProduct(D0, D3);
 	const float Reach = Dot > 0.9f ? Span / 3.f : (Dot < -0.5f ? FMath::Max(Span * 0.45f, 700.f) : Span * 0.55f);
+	MakeCurve(P0, D0, P3, D3, Reach);
+	TurnAlong = Carry;
+	TurnJunction = L->EndJunction;
+	bTurning = true;
+}
+
+void ADPTrafficCar::MakeCurve(const FVector& P0, const FVector& D0, const FVector& P3, const FVector& D3, float Reach)
+{
 	Curve[0] = P0;
 	Curve[1] = P0 + D0 * Reach;
 	Curve[2] = P3 - D3 * Reach;
@@ -205,9 +344,118 @@ void ADPTrafficCar::BeginTurn(float Carry)
 		Prev = P;
 	}
 	TurnLength = FMath::Max(CurveTable[16], 1.f);
-	TurnAlong = Carry;
-	TurnJunction = L->EndJunction;
-	bTurning = true;
+}
+
+// ---- townspeople driving somewhere and parking (DPTownLife) ----
+
+FVector ADPTrafficCar::GetKerbDoor() const
+{
+	return GetActorLocation() + GetActorRightVector() * 150.f;       // parked on the right, the kerb is on the right
+}
+
+void ADPTrafficCar::ParkAt(const FTransform& Spot)
+{
+	if (ADPJunction* J = TurnJunction.Get()) { J->Leave(this); }
+	if (ADPTrafficLane* L = Lane.Get()) { if (L->EndJunction) { L->EndJunction->Leave(this); } }
+	Manoeuvre = EManoeuvre::None;
+	bTurning = false;
+	bCleared = false;
+	Route.Reset();
+	Lane = nullptr;
+	NextLane = nullptr;
+	TurnJunction = nullptr;
+	Speed = 0.f;
+	StillTime = 0.f;
+	bParked = true;
+	bArrived = true;
+	SetActorTransform(Spot);
+	ParkedHome = Spot;
+	if (UDPTrafficSubsystem* Traffic = GetWorld()->GetSubsystem<UDPTrafficSubsystem>()) { Traffic->Cars.Remove(this); }
+	if (!bSmoking && !bWrecked) { SetActorTickEnabled(false); }
+}
+
+void ADPTrafficCar::DriveRoute(const TArray<ADPTrafficLane*>& InRoute, float StartAlong, float InStopAt, const FTransform& Spot)
+{
+	if (InRoute.Num() == 0 || !InRoute[0] || !InRoute[0]->Spline || bWrecked)
+	{
+		return;
+	}
+	Route.Reset();
+	for (ADPTrafficLane* L : InRoute) { Route.Add(L); }
+	RouteAt = 0;
+	StopAt = InStopAt;
+	ParkSpot = Spot;
+	bArrived = false;
+	bParked = false;
+	Lane = InRoute[0];
+	NextLane = nullptr;
+	TurnJunction = nullptr;
+	bTurning = false;
+	bCleared = false;
+	PullOutAlong = StartAlong;
+	Along = StartAlong;
+	Speed = 0.f;
+	StillTime = 0.f;
+	const USplineComponent* S = InRoute[0]->Spline;
+	const FVector P3 = S->GetLocationAtDistanceAlongSpline(StartAlong, ESplineCoordinateSpace::World);
+	const FVector D3 = S->GetDirectionAtDistanceAlongSpline(StartAlong, ESplineCoordinateSpace::World);
+	MakeCurve(GetActorLocation(), GetActorForwardVector(), P3, D3, FVector::Dist(GetActorLocation(), P3) * 0.45f);
+	TurnAlong = 0.f;
+	Manoeuvre = EManoeuvre::PullOut;
+	SetActorTickEnabled(true);
+	if (UDPTrafficSubsystem* Traffic = GetWorld()->GetSubsystem<UDPTrafficSubsystem>()) { Traffic->Cars.AddUnique(this); }
+}
+
+void ADPTrafficCar::BeginPullIn()
+{
+	const ADPTrafficLane* L = Lane.Get();
+	if (!L)
+	{
+		return;
+	}
+	const FVector P0 = L->Spline->GetLocationAtDistanceAlongSpline(Along, ESplineCoordinateSpace::World);
+	const FVector D0 = L->Spline->GetDirectionAtDistanceAlongSpline(Along, ESplineCoordinateSpace::World);
+	const FVector P3 = ParkSpot.GetLocation();
+	MakeCurve(P0, D0, P3, ParkSpot.GetRotation().GetForwardVector(), FVector::Dist(P0, P3) * 0.45f);
+	TurnAlong = 0.f;
+	Manoeuvre = EManoeuvre::PullIn;
+}
+
+void ADPTrafficCar::FinishPullIn()
+{
+	ParkAt(ParkSpot);
+}
+
+// Pulling out from the kerb onto the lane, or in from the lane to the kerb: slowly, along a short curve.
+void ADPTrafficCar::TickManoeuvre(float DeltaSeconds)
+{
+	LookTimer -= DeltaSeconds;
+	if (LookTimer <= 0.f)
+	{
+		LookTimer = 0.1f;
+		Gap = GapAhead();
+	}
+	float Limit = 260.f;
+	if (Manoeuvre == EManoeuvre::PullIn)
+	{
+		Limit = FMath::Min(Limit, 40.f + FMath::Sqrt(2.f * 300.f * FMath::Max(TurnLength - TurnAlong, 0.f)));
+	}
+	Limit = FMath::Min(Limit, FMath::Sqrt(2.f * 480.f * FMath::Max(Gap - 160.f, 0.f)));
+	Speed = Speed < Limit ? FMath::Min(Limit, Speed + 330.f * DeltaSeconds) : FMath::Max(Limit, Speed - 950.f * DeltaSeconds);
+	StillTime = Speed < 5.f ? StillTime + DeltaSeconds : 0.f;
+	TurnAlong += Speed * DeltaSeconds;
+	if (TurnAlong >= TurnLength)
+	{
+		if (Manoeuvre == EManoeuvre::PullIn)
+		{
+			FinishPullIn();
+			return;
+		}
+		Manoeuvre = EManoeuvre::None;              // out on the lane now
+		Along = PullOutAlong + (TurnAlong - TurnLength);
+		bCleared = false;
+	}
+	Place();
 }
 
 FVector ADPTrafficCar::TurnPoint(float Distance, FVector& OutDirection) const
@@ -225,7 +473,7 @@ void ADPTrafficCar::Place()
 {
 	FVector Dir = GetActorForwardVector();
 	FVector Pos = GetActorLocation();
-	if (bTurning)
+	if (bTurning || Manoeuvre != EManoeuvre::None)
 	{
 		Pos = TurnPoint(TurnAlong, Dir);
 	}
@@ -314,12 +562,25 @@ void ADPTrafficCar::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	if (Manoeuvre != EManoeuvre::None)
+	{
+		TickManoeuvre(DeltaSeconds);
+		return;
+	}
 	const float Accel = 330.f, Brake = 950.f;
 	const float Length = L->Spline->GetSplineLength();
 	float Limit = L->SpeedLimit;
+	// a townsperson's last lane: they pull in to the kerb at their stop, well before the junction
+	const bool bLastLeg = Route.Num() > 0 && RouteAt >= Route.Num() - 1 && StopAt >= 0.f;
+	const float PullFrom = StopAt - 700.f;       // (short enough to clear a car parked in the next space back)
 	if (bTurning)
 	{
 		Limit = TurnSpeed;
+	}
+	else if (bLastLeg)
+	{
+		Limit = FMath::Min(Limit, FMath::Sqrt(FMath::Square(260.f) + 2.f * 420.f * FMath::Max(PullFrom - Along, 0.f)));
+		bCleared = true;
 	}
 	else
 	{
@@ -327,6 +588,10 @@ void ADPTrafficCar::Tick(float DeltaSeconds)
 		if (Left < 2200.f && !NextLane.IsValid())
 		{
 			ChooseNext();
+		}
+		if (L->bEndsInTunnel)
+		{
+			bCleared = true;            // nothing to wait for at the end of a tunnel lane
 		}
 		// ease down to the pace of the turn ahead
 		Limit = FMath::Min(Limit, FMath::Sqrt(FMath::Square(TurnSpeed) + 2.f * 420.f * Left));
@@ -419,13 +684,25 @@ void ADPTrafficCar::Tick(float DeltaSeconds)
 			}
 			Lane = N;
 			Along = Carry;
+			if (Route.Num() > 0) { ++RouteAt; }
 		}
 	}
 	else
 	{
 		Along += Move;
+		if (bLastLeg && Along >= PullFrom)
+		{
+			BeginPullIn();
+			Place();
+			return;
+		}
 		if (Along >= Length)
 		{
+			if (L->bEndsInTunnel)
+			{
+				Destroy();                // gone into the dark of the tunnel; the traffic system sends out another car
+				return;
+			}
 			if (bCleared && NextLane.IsValid())
 			{
 				BeginTurn(Along - Length);
@@ -763,6 +1040,10 @@ void UDPTrafficSubsystem::Tick(float DeltaTime)
 			Cars.RemoveAtSwap(i);
 			continue;
 		}
+		if (Car->bResident)
+		{
+			continue;           // a townsperson's car: their routine looks after it
+		}
 		const float Away = FVector::Dist2D(Car->GetActorLocation(), Here);
 		// far behind, or stuck for a long time where nobody is looking
 		const bool bStuck = Car->StillTime > 45.f && (Away > 3500.f && !InView(Car->GetActorLocation()));
@@ -777,7 +1058,9 @@ void UDPTrafficSubsystem::Tick(float DeltaTime)
 		return;
 	}
 	const int32 Cap = FMath::Clamp(CVarDPTrafficCars.GetValueOnGameThread(), 0, 40);
-	for (int32 Try = 0; Try < 10 && Cars.Num() < Cap; ++Try)
+	int32 Driving = 0;
+	for (const TWeakObjectPtr<ADPTrafficCar>& Weak : Cars) { if (Weak.IsValid() && !Weak->bResident) { ++Driving; } }
+	for (int32 Try = 0; Try < 10 && Driving < Cap; ++Try)
 	{
 		ADPTrafficLane* Lane = Lanes[FMath::RandRange(0, Lanes.Num() - 1)].Get();
 		if (!Lane || Lane->GetWorld() != World)
@@ -816,6 +1099,7 @@ void UDPTrafficSubsystem::Tick(float DeltaTime)
 		{
 			Car->StartOn(Lane, At);
 			Cars.Add(Car);
+			++Driving;
 		}
 	}
 }

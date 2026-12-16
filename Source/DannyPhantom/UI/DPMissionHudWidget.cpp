@@ -1,4 +1,5 @@
 #include "UI/DPMissionHudWidget.h"
+#include "UI/DPTownMapWidget.h"
 #include "Audio/SndGameSound.h"
 
 #include "Combat/DPCombatSubsystem.h"
@@ -583,6 +584,34 @@ void UDPMissionHudWidget::ShowTip(const FText& Tip, float Seconds)
 	}
 }
 
+TWeakObjectPtr<UDPMissionHudWidget> UDPMissionHudWidget::TipOwner;
+
+bool UDPMissionHudWidget::IsConfirmKey(const FKey& Key)
+{
+	return Key == EKeys::Gamepad_FaceButton_Bottom || Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::E
+		|| Key == EKeys::Gamepad_FaceButton_Left || Key == EKeys::Virtual_Accept;
+}
+
+bool UDPMissionHudWidget::IsTipUp()
+{
+	const UDPMissionHudWidget* Hud = TipOwner.Get();
+	return Hud && Hud->bTipModal && Hud->IsInViewport();
+}
+
+bool UDPMissionHudWidget::HandleKeyWhileTipUp(const FKeyEvent& Event)
+{
+	UDPMissionHudWidget* Hud = TipOwner.Get();
+	if (!Hud || !Hud->bTipModal || !Hud->IsInViewport() || Event.IsRepeat() || !IsConfirmKey(Event.GetKey()))
+	{
+		return false;
+	}
+	if (FPlatformTime::Seconds() - Hud->TipOpenedAt > 0.4)        // a short moment so a held button does not skip it
+	{
+		Hud->CloseModalTip();
+	}
+	return true;
+}
+
 void UDPMissionHudWidget::OpenModalTip()
 {
 	APlayerController* PC = GetOwningPlayer();
@@ -592,6 +621,7 @@ void UDPMissionHudWidget::OpenModalTip()
 	}
 	bTipPending = false;
 	bTipModal = true;
+	TipOwner = this;
 	TipOpenedAt = FPlatformTime::Seconds();
 	if (TipContinue)
 	{
@@ -613,6 +643,7 @@ void UDPMissionHudWidget::CloseModalTip()
 		return;
 	}
 	bTipModal = false;
+	if (TipOwner.Get() == this) { TipOwner = nullptr; }
 	if (TipBox) { TipBox->SetVisibility(ESlateVisibility::Collapsed); }
 	if (bTipPausedGame) { UGameplayStatics::SetGamePaused(this, false); }
 	bTipPausedGame = false;
@@ -626,10 +657,7 @@ FReply UDPMissionHudWidget::NativeOnKeyDown(const FGeometry& InGeometry, const F
 	{
 		return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 	}
-	const FKey Key = InKeyEvent.GetKey();
-	const bool bConfirm = Key == EKeys::Gamepad_FaceButton_Bottom || Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::E
-		|| Key == EKeys::Gamepad_FaceButton_Left || Key == EKeys::Virtual_Accept;
-	if (bConfirm && FPlatformTime::Seconds() - TipOpenedAt > 0.4)        // a short moment so a held button does not skip it
+	if (IsConfirmKey(InKeyEvent.GetKey()) && FPlatformTime::Seconds() - TipOpenedAt > 0.4)        // a short moment so a held button does not skip it
 	{
 		CloseModalTip();
 	}
@@ -650,6 +678,7 @@ void UDPMissionHudWidget::NativeDestruct()
 {
 	if (bTipModal && bTipPausedGame) { UGameplayStatics::SetGamePaused(this, false); }      // never leave the game frozen
 	bTipModal = false;
+	if (TipOwner.Get() == this) { TipOwner = nullptr; }
 	Super::NativeDestruct();
 }
 
@@ -902,9 +931,22 @@ void UDPMissionHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 		CalloutBox->SetRenderScale(FVector2D(Pulse, Pulse));
 	}
 	UpdatePowerIcons(InDeltaTime);
-	if (bTipPending && !bCutsceneMode && !bTipModal)
+	if (bTipPending && !bCutsceneMode && !bTipModal && !UDPTownMapWidget::IsOpen())      // not under the map: it waits until the map is shut
 	{
 		OpenModalTip();
+	}
+	if (bTipModal && !UDPTownMapWidget::IsOpen() && !UGameplayStatics::IsGamePaused(this))
+	{
+		// something else let the game run on while a tip is up (a menu closing): pause again and take the keys back
+		bTipPausedGame = true;
+		UGameplayStatics::SetGamePaused(this, true);
+		if (APlayerController* PC = GetOwningPlayer())
+		{
+			FInputModeUIOnly Mode;
+			Mode.SetWidgetToFocus(TakeWidget());
+			PC->SetInputMode(Mode);
+		}
+		SetKeyboardFocus();
 	}
 	if (TipBox && TipTime > 0.f && !bTipModal)
 	{

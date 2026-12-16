@@ -45,6 +45,11 @@ public:
 	/** Tracked meter at the top right, 0..1. Below zero hides it. */
 	void SetTracked(float Fraction);
 
+	/** A game tip is up and waiting for the player. */
+	static bool IsTipUp();
+	/** Called for every key before anything else sees it: while a tip is up, its confirm keys close it. True if the key was the tip's. */
+	static bool HandleKeyWhileTipUp(const FKeyEvent& Event);
+
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
@@ -56,6 +61,8 @@ protected:
 	void CloseModalTip();
 
 private:
+	static bool IsConfirmKey(const FKey& Key);
+	static TWeakObjectPtr<UDPMissionHudWidget> TipOwner;
 	void BuildTree();
 	void UpdateMarker(float DeltaTime);
 
@@ -175,7 +182,7 @@ private:
 	bool bTipModal = false;
 	bool bTipPending = false;
 	bool bTipPausedGame = false;
-	float TipOpenedAt = 0.f;
+	double TipOpenedAt = 0.0;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> TipContinue;

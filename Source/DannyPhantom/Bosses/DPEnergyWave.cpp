@@ -47,7 +47,7 @@ ADPEnergyWave::ADPEnergyWave()
 	Effect = CreateDefaultSubobject<UNiagaraComponent>(TEXT("Effect"));
 	Effect->SetupAttachment(RootComponent);
 	GlowMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Bosses/Ember/FX/M_EmberWave.M_EmberWave")));
-	EffectAsset = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/Powers/EctoBallPlasmius/NS_PlasmiusOrb.NS_PlasmiusOrb")));
+	EffectAsset = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/Game/FX/Ember/NS_EmberWave.NS_EmberWave")));
 }
 
 void ADPEnergyWave::BeginPlay()

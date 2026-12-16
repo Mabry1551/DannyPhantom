@@ -60,6 +60,12 @@ private:
 	void ReportIfWanted();
 	FTimerHandle ReportTimer;
 
+	/** A mission pickup touched before its step: wait, and take it once the step comes up while Danny is still on it. */
+	bool TryCollect(APawn* Pawn);
+	void RetryWhileTouching();
+	FTimerHandle WaitForStepTimer;
+	TWeakObjectPtr<APawn> Waiting;
+
 	UFUNCTION()
 	void HandleOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp,
 		int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);

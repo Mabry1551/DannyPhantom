@@ -913,6 +913,11 @@ void ADPStoryFlagRelay::Fire()
 		}
 		for (UActorComponent* Component : Target->GetComponents())
 		{
+			if (USceneComponent* Hide = Component ? Cast<USceneComponent>(Component) : nullptr; Hide && HideComponents.Contains(Hide->GetFName()))
+			{
+				Hide->SetVisibility(false, true);
+				continue;
+			}
 			if (!Component || !TriggerComponents.Contains(Component->GetFName()))
 			{
 				continue;

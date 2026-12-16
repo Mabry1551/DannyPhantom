@@ -1,4 +1,5 @@
 #include "World/DPLevelDoor.h"
+#include "Powers/DPOvershadowSubsystem.h"
 #include "Audio/SndGameSound.h"
 
 #include "Camera/PlayerCameraManager.h"
@@ -41,7 +42,7 @@ void ADPLevelDoor::BeginPlay()
 {
 	Super::BeginPlay();
 	Interactable->OnInteracted.AddDynamic(this, &ADPLevelDoor::HandleInteracted);
-	if (!RequiredStoryFlag.IsNone())
+	if (!RequiredStoryFlag.IsNone() || !OwnerHost.IsNone())
 	{
 		OpenPrompt = Interactable->PromptText;
 		RefreshPrompt();
@@ -56,6 +57,14 @@ void ADPLevelDoor::BeginPlay()
 
 bool ADPLevelDoor::IsLocked() const
 {
+	if (!OwnerHost.IsNone() && UDPOvershadowSubsystem::GetHostOwner(this) != OwnerHost)
+	{
+		const UDPProgressSubsystem* Keys = UDPProgressSubsystem::Get(this);
+		if (!(Keys && Keys->HasStoryFlag(TEXT("HousesUnlocked"))))
+		{
+			return true;      // only they have the key (God Mode opens every house)
+		}
+	}
 	if (RequiredStoryFlag.IsNone())
 	{
 		return false;
@@ -84,6 +93,12 @@ void ADPLevelDoor::HandleInteracted(AActor* Interactor)
 		return;
 	}
 	bUsed = true;
+	if (UDPOvershadowSubsystem* Overshadow = UDPOvershadowSubsystem::IsOvershadowing(this) ? UDPOvershadowSubsystem::Get(this) : nullptr)
+	{
+		// inside someone: a person who lives somewhere comes along; anyone else is left at the door
+		Overshadow->CarryHostThroughDoor();
+		Overshadow->Release();
+	}
 	UGameSoundLibrary::PlayGameSound(this, TEXT("DoorChange"));
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 	{

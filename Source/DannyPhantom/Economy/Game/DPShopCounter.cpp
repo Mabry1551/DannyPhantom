@@ -3,6 +3,8 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Missions/DPInteractableComponent.h"
+#include "Core/DPProgressSubsystem.h"
+#include "Missions/DPMissionSubsystem.h"
 
 ADPShopCounter::ADPShopCounter()
 {
@@ -20,8 +22,19 @@ void ADPShopCounter::BeginPlay()
 	Interactable->OnInteracted.AddDynamic(this, &ADPShopCounter::HandleUsed);
 }
 
+bool ADPShopCounter::IsUnlocked() const
+{
+	const UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(this);
+	return RequiredStoryFlag.IsNone() || (Progress && Progress->HasStoryFlag(RequiredStoryFlag));
+}
+
 void ADPShopCounter::HandleUsed(AActor* Interactor)
 {
+	if (!IsUnlocked())
+	{
+		if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this)) { Missions->ShowTip(LockedTip, 6.f); }
+		return;
+	}
 	const APawn* Pawn = Cast<APawn>(Interactor);
 	OpenShop(Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr);
 }

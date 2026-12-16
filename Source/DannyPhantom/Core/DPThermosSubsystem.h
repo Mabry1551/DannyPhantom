@@ -66,6 +66,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Thermos")
 	void Empty(APawn* Pawn);
 
+	/** A "take the ghost back to the portal" step has begun: if the thermos is empty (a reload, or the ghost was beaten
+	 *  rather than caught), the mission's ghost is put back in it so the step can always be finished. */
+	void EnsureHolding();
+
 private:
 	void Scan();
 	bool TryCapture(const APawn* Pawn);

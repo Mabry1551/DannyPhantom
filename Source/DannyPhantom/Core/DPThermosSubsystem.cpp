@@ -30,6 +30,7 @@
 #include "Bosses/DPSkulkerBoss.h"
 #include "GameFramework/PlayerController.h"
 #include "Missions/DPDialogueSubsystem.h"
+#include "Missions/DPMissionSubsystem.h"
 #include "TimerManager.h"
 #include "UObject/UnrealType.h"
 #include "Bosses/DPLunchLadyBoss.h"
@@ -541,6 +542,15 @@ bool UDPThermosSubsystem::TryCapture(const APawn* Pawn)
 	return false;
 }
 
+void UDPThermosSubsystem::EnsureHolding()
+{
+	if (Held.Num() == 0)
+	{
+		Held.Add(nullptr);
+		HeldBosses = 1;
+	}
+}
+
 bool UDPThermosSubsystem::CanEmpty(const APawn* Pawn) const
 {
 	return Held.Num() > 0 && IsThermosOut(Pawn);
@@ -602,6 +612,10 @@ void UDPThermosSubsystem::Empty(APawn* Pawn)
 			if (Talk && !Talk->IsPlaying())
 			{
 				Talk->PlayDialogue(TEXT("Thermos_Emptied"));
+			}
+			if (UDPMissionSubsystem* Missions = Self->GetGameInstance()->GetSubsystem<UDPMissionSubsystem>())
+			{
+				Missions->ReportObjectiveEvent(EDPObjectiveType::Custom, TEXT("PortalReturn"), 1);      // the "return the ghost" step
 			}
 		});
 		return;

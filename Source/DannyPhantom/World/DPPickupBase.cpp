@@ -56,11 +56,42 @@ void ADPPickupBase::BeginPlay()
 
 void ADPPickupBase::HandleOverlap(UPrimitiveComponent*, AActor* OtherActor, UPrimitiveComponent*, int32, bool, const FHitResult&)
 {
-	const APawn* Pawn = Cast<APawn>(OtherActor);
+	APawn* Pawn = Cast<APawn>(OtherActor);
 	if (!Pawn || !Pawn->IsPlayerControlled())
 	{
 		return;
 	}
+	TryCollect(Pawn);
+}
+
+void ADPPickupBase::RetryWhileTouching()
+{
+	APawn* Pawn = Waiting.Get();
+	if (!Pawn || !Trigger->IsOverlappingActor(Pawn))
+	{
+		GetWorldTimerManager().ClearTimer(WaitForStepTimer);
+		return;
+	}
+	TryCollect(Pawn);
+}
+
+bool ADPPickupBase::TryCollect(APawn* Pawn)
+{
+	if (!ReportObjectiveTag.IsNone())
+	{
+		// a mission pickup can only be taken once the mission asks for it
+		const UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this);
+		if (!Missions || !Missions->IsCurrentObjective(EDPObjectiveType::Custom, ReportObjectiveTag))
+		{
+			Waiting = Pawn;
+			if (!GetWorldTimerManager().IsTimerActive(WaitForStepTimer))
+			{
+				GetWorldTimerManager().SetTimer(WaitForStepTimer, this, &ADPPickupBase::RetryWhileTouching, 0.5f, true);
+			}
+			return false;
+		}
+	}
+	GetWorldTimerManager().ClearTimer(WaitForStepTimer);
 	int32 NewBalance = 0;
 	if (Collect(GetResolvedId(), NewBalance))
 	{
@@ -70,7 +101,9 @@ void ADPPickupBase::HandleOverlap(UPrimitiveComponent*, AActor* OtherActor, UPri
 			Missions->ReportObjectiveEvent(EDPObjectiveType::Custom, ReportObjectiveTag, 1);
 		}
 		Destroy();
+		return true;
 	}
+	return false;
 }
 
 void ADPPickupBase::ReportIfWanted()

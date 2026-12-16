@@ -297,7 +297,7 @@ void UDPPowerWheelSubsystem::BuildEntries(int32 Side, APawn* Player, TArray<FDPW
 		E.Number = N;
 		E.PowerName = PowerNameFor(N);
 		E.Label = LabelFor(N);
-		E.bLocked = !UDPPowerLibrary::CanUsePowerByName(Player, E.PowerName) || (N == 6 && !ReadFlag(Player, TEXT("HasThermos")));
+		E.bLocked = !UDPPowerLibrary::CanUseDPPower(Player, UDPPowerLibrary::PowerFromPowerListName(E.PowerName)) || (N == 6 && !ReadFlag(Player, TEXT("HasThermos")));
 		if (N == Equipped) { Current = Out.Num() - 1; }
 	}
 }
@@ -452,7 +452,7 @@ bool UDPPowerWheelSubsystem::OpenWheel(int32 Side, bool bByKey)
 	}
 	OpenSide = Side;
 	bOpenedByKey = bByKey;
-	Selected = Current;
+	Selected = Side == 0 ? -1 : Current;       // the attack wheel opens with nothing picked: closing it like that puts every attack power away
 	MouseStick = FVector2D::ZeroVector;
 	Sides[Side].State = EState::Idle;          // a held power that was running stops while the wheel is up
 	Sides[Side].bFlickOpens = false;
@@ -487,6 +487,10 @@ void UDPPowerWheelSubsystem::CloseWheel(bool bEquip)
 	}
 	UGameSoundLibrary::PlayGameSound(this, TEXT("WheelClose"));
 	APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (bEquip && Player && Side == 0 && Selected < 0)
+	{
+		UDPCombatSubsystem::ClearOffensive();
+	}
 	if (bEquip && Player && Entries.IsValidIndex(Selected) && !Entries[Selected].bLocked)
 	{
 		if (Side == 0) { UDPCombatSubsystem::EquipOffensive(Player, Entries[Selected].Number); }

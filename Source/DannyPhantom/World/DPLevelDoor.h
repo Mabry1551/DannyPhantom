@@ -49,6 +49,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door|Lock")
 	FName LockedDialogue;
 
+	/** A person's own front door: it only opens while Danny is overshadowing them (an actor tagged Owner:<this name>). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door|Lock")
+	FName OwnerHost;
+
 	bool IsLocked() const;
 
 protected:

@@ -98,6 +98,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
 	void ShowCallout(const FText& Big, const FText& Small, FLinearColor Colour = FLinearColor(1.f, 0.35f, 0.8f));
 
+	/** A phone call step: the phone rings until the player answers it with Interact, then the call plays. */
+	void AnswerPhone();
+
 	/** A small two-line banner in the bottom-left corner for a few seconds (the zone Danny has walked into). */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
 	void ShowZoneBanner(const FText& Name, const FText& State, FLinearColor Colour);
@@ -235,6 +238,11 @@ private:
 	bool bObjectiveDone = false;
 	FText Prompt;
 	TFunction<void()> AfterDialogue;
+	TWeakObjectPtr<AActor> PhoneRing;
+	FName PhoneScene;
+	void StartPhoneRing(FName Scene);
+	void DedupePeople();
+	FTimerHandle DedupeTimer;
 	FName AfterDialogueScene;
 	FTimerHandle WaitTimer;
 	FTimerHandle HudClearTimer;

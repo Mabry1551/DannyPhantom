@@ -42,6 +42,17 @@ public:
 	/** "<button>: Overshadow" / "<button>: Leave", or empty. */
 	FText GetPrompt() const;
 
+	/** The person Danny is inside, or null. */
+	static AActor* GetHostActor(const UObject* WorldContextObject);
+
+	/** The name in the host's "Owner:<Name>" tag (e.g. Paulina: her house opens for her), or None. */
+	static FName GetHostOwner(const UObject* WorldContextObject);
+
+	/** Going through a door while inside someone who lives somewhere: they come along into the next map. */
+	void CarryHostThroughDoor();
+
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	virtual void Tick(float DeltaTime) override;
@@ -50,6 +61,10 @@ public:
 
 private:
 	enum class EState : uint8 { None, Entering, Inside };
+
+	void StartOn(ACharacter* Player, AActor* Target);
+	void ResumeCarry();
+	FTimerHandle CarryTimer;
 
 	ACharacter* GetDanny() const;
 	bool CanStart(const ACharacter* Player) const;

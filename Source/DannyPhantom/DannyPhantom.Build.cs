@@ -25,7 +25,8 @@ public class DannyPhantom : ModuleRules
 			"LevelSequence",
 			"MovieScene",
 			"AssetRegistry",
-			"Json"
+			"Json",
+			"EngineSettings"
 		});
 
 		PublicIncludePaths.Add("DannyPhantom");

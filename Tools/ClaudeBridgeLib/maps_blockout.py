@@ -114,7 +114,7 @@ elif name == "VladsMansion":
     b.sofa("Trophy Armchair", 1450, -1750, 100, 100, "+x", folder=R); b.at("Side Table", 1250, -1750, 0, 50, 50, 60, "Desk", R); b.box("Trophy Rug", -300, 900, -3000, -2500, 0, 2, "Green", R, collide=False)
     # --- library (south-east), with the way into the lab behind a bookcase
     R = "Library"
-    b.shelf("Bookcase", 1730, 1790, -3700, -2850, 500, folder=R); b.shelf("Bookcase", 1730, 1790, -2450, -1560, 500, folder=R); b.shelf("Bookcase", X1 - 70, X1 - 10, -3700, -1600, 500, folder=R)
+    b.shelf("Bookcase", 1730, 1790, -3700, -2850, 500, folder=R); b.shelf("Bookcase", 1730, 1790, -2450, -1560, 500, folder=R); b.shelf("Bookcase", X1 - 70, X1 - 10, -3700, -3100, 500, folder=R); b.shelf("Bookcase", X1 - 70, X1 - 10, -2700, -1600, 500, folder=R)   # gap: way through to Vlad's study (Dec 14)
     b.shelf("Bookcase", 1850, 2850, -3780, -3720, 500, folder=R); b.shelf("Bookcase", 3150, 3750, -3780, -3720, 500, folder=R)
     b.box("Bookcase That Slid Aside", 2700, 2900, -3700, -3640, 0, 300, "Bark", R, yaw=28.0)
     for x in (2250, 2800, 3350): b.shelf("Bookcase Row", x - 30, x + 30, -3200, -2300, 260, folder=R)
@@ -149,7 +149,8 @@ elif name == "VladsMansion":
 elif name == "SamsHouse":
     b = blockout.Build("Blockout", -174.0); H = 420.0; U = 440.0; H2 = 860.0
     X0, X1, Y0, Y1, XE = -1000.0, 3840.0, -2600.0, 2600.0, 1800.0          # XE: where the two-storey east wing begins
-    b.wall_y("Outer Wall", Y0, X0 - 20, X1 + 20, H2); b.wall_y("Outer Wall", Y1, X0 - 20, X1 + 20, H2)
+    b.wall_y("Outer Wall", Y0, X0 - 20, X1 + 20, H2, doors=((1300, 200),), door_h=250)        # to the game room, gym and garage
+    b.wall_y("Outer Wall", Y1, X0 - 20, X1 + 20, H2, doors=((2600, 160),), door_h=250)        # sunroom to the back garden
     b.box("West Wing Roof", X0 - 40, XE, Y0, Y1, H, U, "White", "Walls", shadow=False); b.box("East Wing Ceiling", XE - 20, X1 + 40, Y0, Y1, H2, H2 + 20, "White", "Walls", shadow=False)
     b.wall_x("East Wing Wall", XE, Y0, Y1, H, doors=((-1650, 170), (0, 420), (1650, 170)), door_h=250); b.wall_x("East Wing Upper Wall", XE, Y0, Y1, H2 - U, z0=U)
     b.wall_y("Hall Wall", -700, X0, XE, H, doors=((300, 320),), door_h=260); b.wall_y("Hall Wall", 700, X0, XE, H, doors=((300, 320),), door_h=260)
@@ -168,8 +169,8 @@ elif name == "SamsHouse":
     b.at("Stair Hall Table", 2600, -600, 0, 300, 70, 85, "Desk", "Stair Hall"); b.plant("Stair Hall Plant", 3700, 550, s=1.3)
     # --- living room (south-west)
     R = "Living Room"
-    b.box("Television", 250, 650, Y0 + 20, Y0 + 30, 90, 290, "Chalkboard", R, collide=False); b.box("TV Unit", 100, 800, Y0 + 20, Y0 + 90, 0, 60, "Desk", R)
-    b.sofa("Sofa", 450, -1950, 420, 110, "+y", folder=R); b.sofa("Sofa", 30, -2250, 110, 320, "-x", folder=R); b.table("Coffee Table", 450, -2230, 200, 90, h=45, folder=R)
+    b.prop("Television", "TV", 450, Y0 + 60, 60, 90, R); b.box("TV Unit", 100, 800, Y0 + 20, Y0 + 90, 0, 60, "Desk", R)
+    b.prop("Sofa", "Sofa", 450, -1900, 0, -90, R); b.sofa("Sofa", 30, -2250, 110, 320, "-x", folder=R); b.table("Coffee Table", 450, -2230, 200, 90, h=45, folder=R)
     b.box("Living Rug", 50, 900, -2480, -1850, 0, 2, "Chalkboard", R, collide=False)
     b.box("Fireplace", X0 + 20, X0 + 120, -1900, -1400, 0, 300, "Brick", R); b.box("Fireplace Opening", X0 + 118, X0 + 126, -1780, -1520, 0, 170, "Chalkboard", R, collide=False)
     b.sofa("Armchair", -600, -1250, 100, 100, "-y", folder=R); b.sofa("Armchair", -600, -2050, 100, 100, "+y", folder=R)
@@ -177,7 +178,7 @@ elif name == "SamsHouse":
     # --- kitchen and dining (north-west)
     R = "Kitchen"
     b.box("Kitchen Counter", -900, 1300, Y1 - 90, Y1 - 20, 0, 90, "White", R); b.box("Counter Top", -910, 1310, Y1 - 95, Y1 - 20, 90, 96, "Desk", R)
-    b.box("Wall Cupboards", -900, 1300, Y1 - 60, Y1 - 20, 220, 330, "White", R, collide=False); b.box("Fridge", X0 + 20, X0 + 120, 2300, 2480, 0, 230, "Metal", R); b.box("Stove", 200, 320, Y1 - 92, Y1 - 22, 96, 100, "Chalkboard", R, collide=False)
+    b.box("Wall Cupboards", -900, 1300, Y1 - 60, Y1 - 20, 220, 330, "White", R, collide=False); b.prop("Fridge", "Fridge", X0 + 60, 2390, 0, 0, R); b.box("Stove", 200, 320, Y1 - 92, Y1 - 22, 96, 100, "Chalkboard", R, collide=False)
     b.box("Kitchen Island", 0, 500, 1500, 1750, 0, 95, "White", R); b.box("Island Top", -15, 515, 1485, 1765, 95, 101, "Desk", R)
     for x in (80, 250, 420): b.cyl("Stool", x, 1400, 0, 65, 38, "Metal", R)
     b.table("Dining Table", 1200, 1150, 420, 140, folder=R)
@@ -194,7 +195,7 @@ elif name == "SamsHouse":
     # --- sunroom full of plants (north-east, ground floor)
     R = "Sunroom"
     for x in (2300, 2900, 3500): b.box("Glass Wall", x - 220, x + 220, Y1 - 22, Y1 - 16, 60, 380, "Glass", R, collide=False)
-    for x, y in ((2100, 2350), (2700, 2350), (3300, 2350), (3650, 1700), (3650, 1100)):
+    for x, y in ((2100, 2350), (3300, 2350), (3650, 1700), (3650, 1100)):
         b.at("Planter", x, y, 0, 300, 120, 60, "Bark", R)
         for d in (-90, 0, 90): b.ball("Planter Shrub", x + d, y, 100, 100, ("Leaves", "Green")[(int(x) + d) % 2 == 0], R, collide=False)
     tree = eal.load_asset("/Game/Environment/Trees/SM_Tree_Round")
@@ -208,7 +209,7 @@ elif name == "SamsHouse":
     for dx in (-110, 110):
         for dy in (-160, 160): b.cyl("Bed Post", 3400 + dx, -2250 + dy, U, U + 300, 10, "Metal", R)
     b.box("Bed Canopy", 3285, 3515, -2415, -2085, U + 300, U + 306, "Curtain", R, collide=False)
-    b.table("Desk", 2200, -2480, 260, 90, folder=R, z0=U); b.chair("Desk Chair", 2200, -2390, "+y", "Chalkboard", R, z0=U); b.box("Computer Screen", 2140, 2260, -2520, -2514, U + 80, U + 150, "Chalkboard", R, collide=False)
+    b.table("Desk", 2200, -2480, 260, 90, folder=R, z0=U); b.chair("Desk Chair", 2200, -2390, "+y", "Chalkboard", R, z0=U); b.prop("Computer", "Computer", 2200, -2470, U + 74, 90, R)
     b.box("Wardrobe", XE + 20, XE + 90, -1700, -1300, U, U + 250, "Chalkboard", R); b.shelf("Sams Bookcase", XE + 20, XE + 70, -2400, -1900, 240, z0=U, folder=R)
     b.box("Rug", 2500, 3300, -1800, -1200, U, U + 2, "Chalkboard", R, collide=False); b.ball("Beanbag", 2700, -1100, U + 35, 110, "Curtain", R)
     for i, x in enumerate((2500, 2800, 3100)): b.box("Poster", x - 60, x + 60, -722, -718, U + 130, U + 300, ("Green", "Chalkboard", "Curtain")[i], R, collide=False)
@@ -220,6 +221,44 @@ elif name == "SamsHouse":
     b.box("Dresser", XE + 20, XE + 90, 1300, 1800, U, U + 110, "Desk", R); b.box("Vanity Mirror", XE + 16, XE + 20, 1400, 1700, U + 120, U + 280, "Glass", R, collide=False)
     b.box("Wardrobe", 2100, 2700, Y1 - 90, Y1 - 20, U, U + 250, "White", R); b.box("Rug", 2400, 3200, 1100, 1700, U, U + 2, "Yellow", R, collide=False); b.sofa("Chaise", 2300, 900, 220, 80, "-y", "White", R, z0=U)
     b.at("Landing Table", 3700, 0, U, 70, 240, 85, "Desk", "Stair Hall"); b.plant("Landing Plant", 1900, -550, z0=U); b.plant("Landing Plant", 1900, 550, z0=U)
+    # --- Dec 14: a wing on the south side (game room, home gym, garage) through a door in the living room
+    YS = -5850.0
+    b.wall_y("Annex Wall", YS, X0 - 20, X1 + 20, H); b.wall_x("Annex Wall", X0, YS, Y0, H); b.wall_x("Annex Wall", X1, YS, Y0, H)
+    b.wall_x("Annex Wall", XE, YS, Y0, H, doors=((-3400, 200),), door_h=250); b.wall_y("Annex Wall", -4200, XE, X1, H, doors=((2800, 220),), door_h=250)
+    b.box("Annex Ceiling", X0 - 20, X1 + 20, YS - 20, Y0, H, H + 20, "White", "Walls", shadow=False)
+    R = "Game Room"
+    b.box("Game Room Floor", X0 + 15, XE - 15, YS + 15, Y0 - 15, 0, 2, "GymWood", R, collide=False)
+    b.at("Pool Table", 300, -4300, 70, 280, 150, 10, "Green", R); b.at("Pool Table Rim", 300, -4300, 65, 300, 170, 8, "Desk", R)
+    for dx in (-120, 120):
+        for dy in (-60, 60): b.at("Pool Table Leg", 300 + dx, -4300 + dy, 0, 16, 16, 65, "Desk", R)
+    b.prop("Game Room TV", "TV", X0 + 60, -3300, 60, 0, R); b.box("Game TV Unit", X0 + 20, X0 + 100, -3700, -2900, 0, 60, "Chalkboard", R)
+    b.prop("Game Room Sofa", "Sofa", -200, -3300, 0, 180, R); b.ball("Beanbag", -500, -3800, 35, 110, "Curtain", R); b.ball("Beanbag", -500, -2900, 35, 110, "Chalkboard", R)
+    for k, x in enumerate((900, 1200, 1500)): b.at("Arcade Cabinet", x, YS + 70, 0, 90, 90, 190, "Chalkboard", R); b.box("Arcade Screen", x - 30, x + 30, YS + 114, YS + 118, 120, 170, ("Green", "Curtain", "Yellow")[k], R, collide=False)
+    b.at("Bar Counter", -500, YS + 300, 0, 600, 80, 110, "Chalkboard", R); b.at("Bar Top", -500, YS + 300, 110, 620, 90, 6, "Desk", R)
+    for x in (-700, -500, -300): b.cyl("Bar Stool", x, YS + 420, 0, 75, 38, "Metal", R)
+    b.box("Dartboard", X0 + 18, X0 + 24, -5025, -4975, 150, 200, "Curtain", R, collide=False)
+    R = "Home Gym"
+    b.box("Gym Floor", XE + 15, X1 - 15, -4185, Y0 - 15, 0, 2, "Chalkboard", R, collide=False); b.box("Gym Mirror", 2000, 3700, Y0 - 22, Y0 - 16, 30, 330, "Glass", R, collide=False)
+    for x in (2200, 2700): b.at("Treadmill", x, -2900, 0, 90, 200, 40, "Chalkboard", R); b.at("Treadmill Rail", x, -2820, 40, 90, 20, 100, "Metal", R)
+    b.at("Weight Bench", 3300, -3300, 0, 60, 180, 45, "Curtain", R); b.at("Weight Rack", 3650, -3300, 0, 80, 300, 120, "Metal", R); b.at("Yoga Mat", 2400, -3700, 0, 200, 80, 2, "Green", R, collide=False)
+    b.at("Punching Bag", 2000, -3800, 0, 50, 50, 60, "Metal", R); b.cyl("Punching Bag", 2000, -3800, 80, 200, 50, "Curtain", R)
+    R = "Garage"
+    b.box("Garage Floor", XE + 15, X1 - 15, YS + 15, -4215, 0, 2, "Concrete", R, collide=False)
+    b.prop("Car", "Car", 2600, -5300, 0, 0, R); b.prop("Car", "Car", 2600, -4750, 0, 0, R)
+    b.box("Garage Door", X1 - 25, X1 - 15, -5700, -4400, 0, 300, "Metal", R, collide=False); b.shelf("Garage Shelves", XE + 20, XE + 70, -5700, -4900, 240, folder=R)
+    b.at("Tool Chest", 2100, -4350, 0, 150, 70, 110, "Curtain", R)
+    # --- Dec 14: the back garden through the sunroom (pool, gazebo, fountain), with the neighbours' houses beyond the hedge
+    import dec14_houses as dh; importlib.reload(dh)
+    dh.garden(b, "Curtain", door_x=2600.0, x1=X1)
+    R = "Garden"
+    b.box("Pool Edge", -400, 1600, 3600, 3660, 0, 90, "White", R); b.box("Pool Edge", -400, 1600, 4840, 4900, 0, 90, "White", R)
+    b.box("Pool Edge", -400, -340, 3600, 4900, 0, 90, "White", R); b.box("Pool Edge", 1540, 1600, 3600, 4900, 0, 90, "White", R)
+    b.box("Pool Water", -340, 1540, 3660, 4840, 0, 75, "Glass", R)
+    for x in (-300, 300, 900): b.at("Sun Lounger", x, 5250, 0, 90, 200, 35, "Chalkboard", R); b.at("Lounger Back", x, 5360, 35, 90, 20, 50, "Chalkboard", R)
+    for dx in (-250, 250):
+        for dy in (-250, 250): b.cyl("Gazebo Post", 2900 + dx, 4600 + dy, 0, 300, 20, "White", R)
+    b.box("Gazebo Roof", 2600, 3200, 4300, 4900, 300, 330, "Chalkboard", R, collide=False); b.at("Gazebo Table", 2900, 4600, 0, 140, 140, 75, "Desk", R)
+    b.cyl("Fountain Basin", 2900, 3500, 0, 60, 300, "Concrete", R); b.cyl("Fountain Water", 2900, 3500, 50, 58, 270, "Glass", R, collide=False); b.cyl("Fountain Column", 2900, 3500, 0, 180, 40, "Concrete", R); b.ball("Fountain Top", 2900, 3500, 200, 70, "Concrete", R, collide=False)
     save("/Game/ThirdPerson/Maps/SamsHouse/SamsHouse")
 
 # =====================================================================================================================

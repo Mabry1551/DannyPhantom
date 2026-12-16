@@ -165,7 +165,17 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
+	/** Shown when Danny attacks her on stage before the crowd's trance is broken (the mission restarts from the checkpoint). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Fight")
+	FText TooSoonLine = NSLOCTEXT("DP", "EmberTooSoon", "The crowd's trance needs to be broken first");
+
 private:
+	/** Attacked on stage too soon: the mission fails and starts over from the last checkpoint. */
+	void FailTooSoon();
+	void FinishFail();
+	bool bFailing = false;
+	FTimerHandle FailTimer;
+
 	UFUNCTION()
 	void HandleObjectiveChanged(int32 ObjectiveIndex);
 
@@ -217,6 +227,9 @@ private:
 	FTimerHandle ShieldOffTimer;
 	UPROPERTY(Transient)
 	TObjectPtr<class UStaticMeshComponent> Pulse;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UNiagaraComponent> PulseFX;
 	FTimerHandle WaveTimer;
 	FTimerHandle LoopTimer;
 	int32 WavesLeft = 0;

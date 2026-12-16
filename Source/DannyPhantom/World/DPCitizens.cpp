@@ -225,6 +225,10 @@ void ADPCitizen::SetOvershadowPose(bool bMoving)
 	{
 		PlayLoop(bMoving || !P->IdleAnimation ? P->WalkAnimation.Get() : P->IdleAnimation.Get());
 	}
+	else if (OwnWalk)
+	{
+		PlayLoop(bMoving || !OwnIdle ? OwnWalk.Get() : OwnIdle.Get());
+	}
 }
 
 void ADPCitizen::ReleaseFromOvershadow(const FText& Line)
@@ -256,7 +260,18 @@ void ADPCitizen::Tick(float DeltaSeconds)
 	ADPCitizenPath* P = Path.Get();
 	if (!P || UDPOvershadowSubsystem::IsHost(this))
 	{
-		return;       // (while Danny is inside them, the Overshadow code moves them)
+		// (while Danny is inside them, the Overshadow code moves them; people with no route, like the town life
+		// people, are moved by the town life: only their words from being let go of are left to fade here)
+		if (!P && ShoutLeft > 0.f && ShoutText)
+		{
+			ShoutLeft -= DeltaSeconds;
+			if (const APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+			{
+				ShoutText->SetWorldRotation(FRotator(0.f, (Cam->GetCameraLocation() - ShoutText->GetComponentLocation()).Rotation().Yaw, 0.f));
+			}
+			if (ShoutLeft <= 0.f) { ShoutText->SetVisibility(false); }
+		}
+		return;
 	}
 
 	// far from the player: hide and do nothing

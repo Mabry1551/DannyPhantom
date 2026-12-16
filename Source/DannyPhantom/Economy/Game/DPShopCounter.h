@@ -21,10 +21,19 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Shop")
 	TObjectPtr<UDPInteractableComponent> Interactable;
 
+	/** Nothing can be bought here until this story flag is set (set when Technus is uploaded to the Fentons' secure computer). None = always open. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shop")
+	FName RequiredStoryFlag = TEXT("UpgradesUnlocked");
+
+	/** Shown instead of the menu while the shop is still locked. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shop", meta = (MultiLine = true))
+	FText LockedTip = NSLOCTEXT("DP", "ShopLocked", "You can't buy anything yet. Buying opens up later in the story.");
+
 protected:
 	virtual void BeginPlay() override;
 
-private:
 	UFUNCTION()
-	void HandleUsed(AActor* Interactor);
+	virtual void HandleUsed(AActor* Interactor);
+
+	bool IsUnlocked() const;
 };

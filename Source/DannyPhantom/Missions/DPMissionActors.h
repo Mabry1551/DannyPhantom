@@ -388,6 +388,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Relay")
 	bool bHideUntilFlag = false;
 
+	/** Components on the targets to hide when the flag fires, by name (e.g. PortalDeep when the portal comes on). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Relay")
+	TArray<FName> HideComponents;
+
 	/** Seconds to wait after the flag is set. Skipped if the flag was already set when the level loaded. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Relay", meta = (ClampMin = "0"))
 	float Delay = 0.f;

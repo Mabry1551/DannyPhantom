@@ -68,7 +68,12 @@ function Close-Editor {
     for ($i = 0; $i -lt 180; $i++) {
         Start-Sleep -Seconds 1
         if (Test-Path $refused) { Log 'Editor is in Play mode - not closing'; return 'FAILED play mode' }
-        if (-not (Get-Process -Id $editorPid -ErrorAction SilentlyContinue)) { Start-Sleep -Seconds 2; Log 'Editor closed'; return 'OK closed' }
+        if (-not (Get-Process -Id $editorPid -ErrorAction SilentlyContinue)) {
+            Start-Sleep -Seconds 2
+            # closed some other way (e.g. by hand) before it ran the close job: drop the job, or the next editor would run it and close at once
+            Remove-Item (Join-Path $Inbox '000_runner_close.py') -ErrorAction SilentlyContinue
+            Log 'Editor closed'; return 'OK closed'
+        }
     }
     Log 'Editor did not close within 3 minutes'
     return 'FAILED editor did not close'

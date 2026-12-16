@@ -1,4 +1,9 @@
 #include "Missions/DPMissionSubsystem.h"
+#include "Core/DPGameFlowLibrary.h"
+#include "Core/DPThermosSubsystem.h"
+#include "Missions/DPPhoneRing.h"
+#include "Engine/SkeletalMesh.h"
+#include "Components/SkeletalMeshComponent.h"
 
 #include "MovieScene.h"
 #include "Audio/SndGameSound.h"
@@ -53,6 +58,10 @@ void UDPMissionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 // As Danny Fenton the power bar never goes down (it can still fill up). As Phantom it works as normal.
 void UDPMissionSubsystem::KeepFentonPower()
 {
+	if (UDPGameFlowLibrary::IsMainMenuMap(GetGameInstance()))
+	{
+		return;
+	}
 	const APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
 	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
 	const FBoolProperty* Ghost = Pawn ? FindFProperty<FBoolProperty>(Pawn->GetClass(), TEXT("GoneGhost?")) : nullptr;
@@ -93,6 +102,11 @@ void UDPMissionSubsystem::KeepFentonPower()
 
 void UDPMissionSubsystem::GiveGameInput()
 {
+	if (UDPGameFlowLibrary::IsMainMenuMap(GetGameInstance()))
+	{
+		GetGameInstance()->GetTimerManager().ClearTimer(GameInputTimer);       // the main menu keeps its mouse pointer
+		return;
+	}
 	if (++GameInputRuns >= 4)
 	{
 		GetGameInstance()->GetTimerManager().ClearTimer(GameInputTimer);
@@ -205,6 +219,76 @@ bool UDPMissionSubsystem::IsCurrentObjective(EDPObjectiveType Type, FName Tag) c
 	return !bObjectiveDone && GetCurrentObjective(Objective) && Objective.Type == Type && (Objective.TargetTag.IsNone() || Objective.TargetTag == Tag);
 }
 
+void UDPMissionSubsystem::DedupePeople()
+{
+	// two of the same person standing about (e.g. a placed Tucker and a second copy): keep the one this mission placed
+	UWorld* World = GetGameInstance()->GetWorld();
+	if (!World || !ActiveMission)
+	{
+		return;
+	}
+	TArray<ADPStoryNPC*> Shown;
+	for (TActorIterator<ADPStoryNPC> It(World); It; ++It)
+	{
+		if (!It->IsHidden() && It->GetMesh()->GetSkeletalMeshAsset()) { Shown.Add(*It); }
+	}
+	for (ADPStoryNPC* A : Shown)
+	{
+		for (ADPStoryNPC* B : Shown)
+		{
+			if (A == B || A->IsHidden() || B->IsHidden() || A->GetMesh()->GetSkeletalMeshAsset() != B->GetMesh()->GetSkeletalMeshAsset()
+				|| FVector::Dist(A->GetActorLocation(), B->GetActorLocation()) > 3000.f)
+			{
+				continue;
+			}
+			const bool bAMine = A->OnlyDuringMissions.Contains(ActiveMission->MissionId) && !A->bSpawnedFollower;
+			const bool bBMine = B->OnlyDuringMissions.Contains(ActiveMission->MissionId) && !B->bSpawnedFollower;
+			if (bAMine == bBMine || A->IsFollowingPlayer() || B->IsFollowingPlayer())
+			{
+				continue;
+			}
+			ADPStoryNPC* Extra = bAMine ? B : A;
+			UE_LOG(LogDannyPhantom, Warning, TEXT("Two of %s near each other: hiding the extra one (%s)"), *Extra->GetMesh()->GetSkeletalMeshAsset()->GetName(), *Extra->GetName());
+			Extra->SetActorHiddenInGame(true);
+			Extra->SetActorEnableCollision(false);
+		}
+	}
+}
+
+void UDPMissionSubsystem::StartPhoneRing(FName Scene)
+{
+	PhoneScene = Scene;
+	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
+	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	if (!Pawn)
+	{
+		PlayThen(Scene, [this]() { CompleteObjective(); });
+		return;
+	}
+	if (AActor* Old = PhoneRing.Get()) { Old->Destroy(); }
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (ADPPhoneRing* Ring = Pawn->GetWorld()->SpawnActor<ADPPhoneRing>(ADPPhoneRing::StaticClass(), Pawn->GetActorLocation(), FRotator::ZeroRotator, Params))
+	{
+		Ring->AttachToActor(Pawn, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		PhoneRing = Ring;
+	}
+	ShowCallout(NSLOCTEXT("DP", "RingRing", "RING RING"), NSLOCTEXT("DP", "RingHow", "Press Interact to answer your phone"), FLinearColor(0.4f, 0.9f, 1.f));
+}
+
+void UDPMissionSubsystem::AnswerPhone()
+{
+	if (AActor* Ring = PhoneRing.Get()) { Ring->Destroy(); }
+	PhoneRing = nullptr;
+	ShowCallout(FText::GetEmpty(), FText::GetEmpty());
+	FDPObjective Objective;
+	if (!PhoneScene.IsNone() && GetCurrentObjective(Objective) && Objective.TargetTag == PhoneScene)
+	{
+		PlayThen(PhoneScene, [this]() { CompleteObjective(); });
+	}
+	PhoneScene = NAME_None;
+}
+
 void UDPMissionSubsystem::PlayThen(FName Scene, TFunction<void()> Then)
 {
 	UDPDialogueSubsystem* Dialogue = GetGameInstance()->GetSubsystem<UDPDialogueSubsystem>();
@@ -266,6 +350,7 @@ void UDPMissionSubsystem::BeginObjective(int32 Index)
 	}
 	RefreshHud();
 	OnObjectiveChanged.Broadcast(Index);
+	GetGameInstance()->GetTimerManager().SetTimer(DedupeTimer, FTimerDelegate::CreateUObject(this, &UDPMissionSubsystem::DedupePeople), 1.5f, false);
 	// a quicksave at the start of every step the player plays (not in the middle of scenes)
 	if (!bResuming && (Objective.Type == EDPObjectiveType::ReachArea || Objective.Type == EDPObjectiveType::Interact || Objective.Type == EDPObjectiveType::DefeatGhosts
 		|| Objective.Type == EDPObjectiveType::Custom || Objective.Type == EDPObjectiveType::ReachMap))
@@ -285,6 +370,11 @@ void UDPMissionSubsystem::BeginObjective(int32 Index)
 		}
 		break;
 	case EDPObjectiveType::PlayDialogue:
+		if (Objective.TargetTag.ToString().Contains(TEXT("Phone")))
+		{
+			StartPhoneRing(Objective.TargetTag);       // a phone call: it rings first, and the player picks up
+			return;
+		}
 		PlayThen(Objective.TargetTag, [this]() { CompleteObjective(); });
 		return;
 	case EDPObjectiveType::Wait:
@@ -297,6 +387,27 @@ void UDPMissionSubsystem::BeginObjective(int32 Index)
 	if (!Objective.CompleteWhenPlayerIs.IsNone())
 	{
 		GetGameInstance()->GetTimerManager().SetTimer(PlayerVariableTimer, FTimerDelegate::CreateUObject(this, &UDPMissionSubsystem::CheckPlayerVariable), 0.2f, true, 1.0f);
+	}
+	if (Objective.Type == EDPObjectiveType::Custom && Objective.TargetTag == TEXT("PortalReturn"))
+	{
+		// the ghost caught in this mission rides home in the thermos (also after a reload, or if it was beaten instead of caught)
+		if (UDPThermosSubsystem* Thermos = GetGameInstance()->GetSubsystem<UDPThermosSubsystem>())
+		{
+			Thermos->EnsureHolding();
+		}
+	}
+	if (!Objective.TipOnStart.IsEmpty())
+	{
+		const FText Tip = Objective.TipOnStart;
+		if (!Objective.DialogueOnStart.IsNone())
+		{
+			PlayThen(Objective.DialogueOnStart, [this, Index, Tip]() { if (ObjectiveIndex == Index) { ShowTip(Tip); } });
+		}
+		else
+		{
+			ShowTip(Tip);
+		}
+		return;
 	}
 	if (!Objective.DialogueOnStart.IsNone())
 	{
@@ -429,6 +540,10 @@ void UDPMissionSubsystem::CompleteObjective()
 			UGameplayStatics::OpenLevel(GetGameInstance()->GetFirstLocalPlayerController(), OpenMap);
 			return;
 		}
+		if (!OpenMap.IsNone() && !Arrive.IsNone())
+		{
+			TeleportPlayerToTag(Arrive);      // already in that map (e.g. home after the portal): still start the next step at its spot (his room)
+		}
 		BeginObjective(Next);
 	});
 }
@@ -512,8 +627,8 @@ void UDPMissionSubsystem::SyncPlayerWithProgress()
 	{
 		SetTrue(TEXT("HasThermos"));
 	}
-	// his health and power bars: his Blueprint skips making them on some map loads
-	if (!bCutsceneActive)
+	// his health and power bars: his Blueprint skips making them on some map loads (never on the main menu)
+	if (!bCutsceneActive && !UDPGameFlowLibrary::IsMainMenuMap(GetGameInstance()))
 	{
 		if (const FObjectProperty* HudProp = FindFProperty<FObjectProperty>(Pawn->GetClass(), TEXT("WB_HUD_REF")))
 		{
@@ -533,6 +648,12 @@ void UDPMissionSubsystem::SyncPlayerWithProgress()
 			{
 				HudWidget->AddToViewport();
 				UE_LOG(LogDannyPhantom, Log, TEXT("Player HUD was off screen after the map load; put it back"));
+			}
+			// the HUD only shows things: let mouse clicks pass through it to any menu underneath
+			HudWidget = Cast<UUserWidget>(HudProp->GetObjectPropertyValue_InContainer(Pawn));
+			if (HudWidget && (HudWidget->GetVisibility() == ESlateVisibility::Visible || HudWidget->GetVisibility() == ESlateVisibility::SelfHitTestInvisible))
+			{
+				HudWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
 			}
 		}
 	}
@@ -767,6 +888,11 @@ UDPMissionHudWidget* UDPMissionSubsystem::EnsureHud()
 	if (!PC)
 	{
 		return nullptr;
+	}
+	if (UDPGameFlowLibrary::IsMainMenuMap(GetGameInstance()))
+	{
+		if (Hud && Hud->IsInViewport()) { Hud->RemoveFromParent(); }
+		return nullptr;                     // no mission text or callouts over the main menu
 	}
 	if (!Hud || Hud->GetOwningPlayer() != PC || Hud->GetWorld() != PC->GetWorld())
 	{

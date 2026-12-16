@@ -166,6 +166,21 @@ private:
 	float EscapeTime = 0.f;
 	FVector EscapeDir = FVector::UpVector;
 	bool bEscapeReported = false;
+
+	// end of the first meeting: he jets off up and away before vanishing
+	bool bSkirmishExit = false;
+	float SkirmishExitTime = 0.f;
+	void BeginSkirmishExit();
+
+	// animation: his idle most of the time, the shooting loop only around a shot
+	UPROPERTY(Transient)
+	TObjectPtr<class UAnimationAsset> IdleAnim;
+	UPROPERTY(Transient)
+	TObjectPtr<class UAnimationAsset> ShootAnim;
+	UPROPERTY(Transient)
+	TObjectPtr<class UAnimationAsset> PlayingAnim;
+	float LastShotTime = -100.f;
+	void TickAnimation();
 	// the chase before he gets away
 	bool bChasing = false;
 	float ChaseTime = 0.f;

@@ -41,6 +41,12 @@ public:
 	/** Overshadow: walk or stand loop while Danny moves them. */
 	void SetOvershadowPose(bool bMoving);
 
+	/** A few words over their head (the town life people's reactions). */
+	void Say(const FText& Line, const FColor& Colour) { Shout(Line, Colour); }
+
+	/** Walk and stand loops for someone with no walking route (the town life people), used while Danny is inside them. */
+	void SetOwnLoops(UAnimationAsset* Walk, UAnimationAsset* Idle) { OwnWalk = Walk; OwnIdle = Idle; }
+
 	/** Overshadow: Danny has left them: a dazed moment, then back to their walk from where they are. */
 	void ReleaseFromOvershadow(const FText& Line);
 
@@ -89,6 +95,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimationAsset> CurrentLoop;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimationAsset> OwnWalk;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimationAsset> OwnIdle;
 };
 
 /**

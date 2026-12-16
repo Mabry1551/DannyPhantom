@@ -94,6 +94,9 @@ public:
 	/** True while a wheel is open or a trigger is being decided: other code should leave the right stick alone. */
 	static bool IsBusy(const UObject* WorldContextObject);
 
+	/** Puts an open wheel away without picking anything (e.g. the map is opening). */
+	void CancelWheel() { CloseWheel(false); }
+
 private:
 	enum class EState : uint8 { Idle, Deciding, Using, Pulse };
 	struct FSide
