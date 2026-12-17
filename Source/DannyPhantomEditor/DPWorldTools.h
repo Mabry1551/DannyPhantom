@@ -58,6 +58,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
 	static void CompileNiagaraSystem(class UNiagaraSystem* System);
 
+	/** The chosen actors of the open map as text (the same text the editor's Copy makes), to paste into another map. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static FString CopyActorsToText(const TArray<AActor*>& Actors);
+
+	/** Pastes actors from CopyActorsToText into the open map, where they stood. Returns the new actors. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static TArray<AActor*> PasteActorsFromText(const FString& Text);
+
 	/** The Level Blueprint of the map open in the editor. */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
 	static class UBlueprint* GetLevelBlueprint();

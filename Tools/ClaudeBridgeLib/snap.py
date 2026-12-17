@@ -49,3 +49,19 @@ def plan(name, cx, cy, width, hide=(), w=1600, h=1600, top=5000.0):
     finally:
         eas.destroy_actor(cam)
     return OUT + name + ".png"
+
+def flat(views, w=1280, h=720, fov=80.0):
+    """Like shots() but plain colours with no lighting (for dark rooms). views: (name, camera xyz, target xyz)."""
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    os.makedirs(OUT, exist_ok=True)
+    rt = unreal.RenderingLibrary.create_render_target2d(world, w, h, unreal.TextureRenderTargetFormat.RTF_RGBA8, unreal.LinearColor(0, 0, 0, 1), False)
+    cam = eas.spawn_actor_from_class(unreal.SceneCapture2D, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0), True)
+    c = cam.capture_component2d
+    c.set_editor_property("fov_angle", fov); c.set_editor_property("texture_target", rt); c.set_editor_property("capture_source", unreal.SceneCaptureSource.SCS_BASE_COLOR)
+    c.set_editor_property("capture_every_frame", False); c.set_editor_property("capture_on_movement", False)
+    try:
+        for name, frm, to in views:
+            cam.set_actor_location_and_rotation(unreal.Vector(*frm), look(frm, to), False, False)
+            c.capture_scene(); c.capture_scene(); unreal.RenderingLibrary.export_render_target(world, rt, OUT, name + ".png")
+    finally:
+        eas.destroy_actor(cam)

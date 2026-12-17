@@ -8,6 +8,8 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
+#include "DannyPhantom.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/TextBlock.h"
@@ -31,6 +33,7 @@
 #include "Widgets/SViewport.h"
 
 TWeakObjectPtr<UDPTownMapWidget> UDPTownMapWidget::Current;
+double UDPTownMapWidget::ClosedAt = 0.0;
 
 namespace
 {
@@ -57,23 +60,35 @@ bool UDPTownMapWidget::IsCloseKey(const FKey& Key)
 		|| Key == EKeys::Gamepad_Special_Left || Key == EKeys::Gamepad_Special_Right;
 }
 
-void UDPTownMapWidget::CloseNow()
+void UDPTownMapWidget::CloseNow(const TCHAR* Why)
 {
+	UE_LOG(LogDannyPhantom, Log, TEXT("Town map: closing (%s) after %.1f s"), Why, FPlatformTime::Seconds() - OpenedAt);
+	ClosedAt = FPlatformTime::Seconds();
 	UGameSoundLibrary::PlayGameSound(this, TEXT("MenuBack"));
 	Restore();
 	RemoveFromParent();
 }
 
+void UDPTownMapWidget::HandleCloseClicked()
+{
+	CloseNow(TEXT("the Close button"));
+}
+
 bool UDPTownMapWidget::HandleKeyWhileOpen(const FKeyEvent& Event)
 {
 	UDPTownMapWidget* Map = Current.Get();
-	if (!Map || !Map->IsInViewport() || Map->bRestored || Event.IsRepeat() || !IsCloseKey(Event.GetKey()))
+	if (!Map || !Map->IsInViewport() || Map->bRestored || Event.IsRepeat())
+	{
+		return false;
+	}
+	UE_LOG(LogDannyPhantom, Log, TEXT("Town map: key %s while open"), *Event.GetKey().ToString());
+	if (!IsCloseKey(Event.GetKey()))
 	{
 		return false;
 	}
 	if (FPlatformTime::Seconds() - Map->OpenedAt > 0.25)       // a moment, so the press that opened it does not shut it
 	{
-		Map->CloseNow();
+		Map->CloseNow(TEXT("a key"));
 	}
 	return true;
 }
@@ -82,10 +97,10 @@ void UDPTownMapWidget::Toggle(APlayerController* Player)
 {
 	if (IsOpen())
 	{
-		Current->CloseNow();
+		Current->CloseNow(TEXT("the map button"));
 		return;
 	}
-	if (!Player || UGameplayStatics::IsGamePaused(Player))
+	if (!Player || UGameplayStatics::IsGamePaused(Player) || FPlatformTime::Seconds() - ClosedAt < 0.3)      // (not straight back open on the press that shut it)
 	{
 		return;
 	}
@@ -114,7 +129,8 @@ void UDPTownMapWidget::Toggle(APlayerController* Player)
 	Mode.SetWidgetToFocus(Map->TakeWidget());
 	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 	Player->SetInputMode(Mode);
-	Player->bShowMouseCursor = true;
+	Player->SetShowMouseCursor(true);
+	UE_LOG(LogDannyPhantom, Log, TEXT("Town map: opened (game paused; B, Start, View, Esc, M or the Close button shuts it)"));
 }
 
 void UDPTownMapWidget::Restore()
@@ -124,14 +140,20 @@ void UDPTownMapWidget::Restore()
 		return;
 	}
 	bRestored = true;
-	if (APlayerController* Player = GetOwningPlayer())
+	APlayerController* Player = GetOwningPlayer();
+	if (!Player && GetWorld())
+	{
+		Player = GetWorld()->GetFirstPlayerController();
+	}
+	UE_LOG(LogDannyPhantom, Log, TEXT("Town map: giving the game back (player %s)"), Player ? TEXT("found") : TEXT("MISSING"));
+	if (Player)
 	{
 		UGameplayStatics::SetGamePaused(Player, false);
 		UGameplayStatics::SetGlobalTimeDilation(Player, 1.f);      // nothing else can be slowing time while the map was up
 		Player->SetIgnoreLookInput(false);
 		Player->SetIgnoreMoveInput(false);
 		Player->SetInputMode(FInputModeGameOnly());
-		Player->bShowMouseCursor = false;
+		Player->SetShowMouseCursor(false);
 		Player->FlushPressedKeys();
 	}
 }
@@ -146,7 +168,7 @@ FReply UDPTownMapWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKey
 {
 	if (FPlatformTime::Seconds() - OpenedAt > 0.25 && !InKeyEvent.IsRepeat() && IsCloseKey(InKeyEvent.GetKey()))
 	{
-		CloseNow();
+		CloseNow(TEXT("a key, on the map itself"));
 	}
 	return FReply::Handled();
 }
@@ -214,6 +236,22 @@ void UDPTownMapWidget::BuildTree()
 		S->SetAlignment(FVector2D(0.5f, 1.f));
 		S->SetPosition(FVector2D(0.f, -24.f));
 		S->SetAutoSize(true);
+	}
+	// a Close button for the mouse, top right
+	UButton* Close = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("CloseButton"));
+	Close->SetBackgroundColor(FLinearColor(0.1f, 0.5f, 0.2f, 1.f));
+	Close->OnClicked.AddDynamic(this, &UDPTownMapWidget::HandleCloseClicked);
+	UTextBlock* CloseText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("CloseText"));
+	CloseText->SetFont(FCoreStyle::GetDefaultFontStyle("Bold", 18));
+	CloseText->SetText(NSLOCTEXT("DPMap", "Close", "  Close  "));
+	Close->AddChild(CloseText);
+	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Close))
+	{
+		S->SetAnchors(FAnchors(1.f, 0.f));
+		S->SetAlignment(FVector2D(1.f, 0.f));
+		S->SetPosition(FVector2D(-36.f, 26.f));
+		S->SetAutoSize(true);
+		S->SetZOrder(20);
 	}
 	MapCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("MapCanvas"));
 	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(MapCanvas))

@@ -24,8 +24,7 @@ public:
 
 	/**
 	 * Called for every key before anything else sees it (see DPInputDeviceSubsystem). While the map is up, its close
-	 * keys (B, Start, View, Esc, M, Backspace) close it even if something took the focus away from it; true if the
-	 * key was the map's.
+	 * keys (B, Start, View, Esc, M, Backspace) close it whatever has the keyboard focus; true if the key was the map's.
 	 */
 	static bool HandleKeyWhileOpen(const FKeyEvent& Event);
 
@@ -38,7 +37,11 @@ protected:
 
 private:
 	static bool IsCloseKey(const FKey& Key);
-	void CloseNow();
+	void CloseNow(const TCHAR* Why);
+
+	UFUNCTION()
+	void HandleCloseClicked();
+
 	void BuildTree();
 	void Populate(APlayerController* Player);
 	void Restore();
@@ -58,4 +61,5 @@ private:
 	double OpenedAt = 0.0;
 	bool bRestored = false;
 	static TWeakObjectPtr<UDPTownMapWidget> Current;
+	static double ClosedAt;
 };

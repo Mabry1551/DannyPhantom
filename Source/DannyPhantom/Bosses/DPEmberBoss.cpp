@@ -245,6 +245,15 @@ void ADPEmberBoss::UpdateLooks()
 	const bool bShield = Phase == EDPEmberPhase::Shielded || Phase == EDPEmberPhase::Speakers;
 	const bool bHelpless = Phase == EDPEmberPhase::Weakened;
 	if (Bubble) { Bubble->SetVisibility(bShield); }
+	if (!bShield)
+	{
+		// the shield is down: nothing of it may linger (a pulse still growing, or pulse particles that never fade by themselves)
+		GetWorldTimerManager().ClearTimer(PulseGrowTimer);
+		if (Pulse) { Pulse->SetVisibility(false); }
+		if (PulseFX) { PulseFX->DeactivateImmediate(); }
+		Shield->DeactivateImmediate();
+		UE_LOG(LogDannyPhantom, Log, TEXT("Ember: shield visuals cleared (bubble %s)"), Bubble && Bubble->IsVisible() ? TEXT("STILL SHOWN") : TEXT("hidden"));
+	}
 	for (UStaticMeshComponent* S : Sparkles) { if (S) { S->SetVisibility(bHelpless); } }
 	GetWorldTimerManager().ClearTimer(RecoverTimer);
 	if (bShield || bHelpless)
@@ -608,7 +617,7 @@ void ADPEmberBoss::GrowPulse()
 	if (A >= 1.f)
 	{
 		Pulse->SetVisibility(false);
-		if (PulseFX) { PulseFX->Deactivate(); }
+		if (PulseFX) { PulseFX->DeactivateImmediate(); }       // (Deactivate alone leaves any particle that never ends on screen)
 		GetWorldTimerManager().ClearTimer(PulseGrowTimer);
 	}
 }

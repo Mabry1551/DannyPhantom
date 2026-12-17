@@ -155,6 +155,10 @@ private:
 	void TickAttackMode(APawn* Player);
 	void TickPowerSlots(APawn* Player);
 	void TickShieldDrain(APawn* Player, float DeltaTime);
+	/** While a beam is on, Danny keeps his beam pose: the looping pose is started again whenever it runs out. */
+	void TickBeamPose(APawn* Player);
+	UPROPERTY()
+	TObjectPtr<class UAnimMontage> BeamPose;
 	float ShieldDrain = -1.f;
 	static int32 DefensiveSlot;      // 8 invisibility, 9 intangibility, 10 shield (the power list's own numbering)
 	static int64 OffensiveSlot;      // the power list value of the last offensive pick, -1 before any

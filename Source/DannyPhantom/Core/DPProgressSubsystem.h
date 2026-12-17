@@ -203,6 +203,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Save")
 	bool LoadProgress(const FString& SlotName = TEXT("DP_Progress"));
 
+	/** Testing (the test map): from now until the game is closed, nothing is written to the save files. */
+	void StopSavingForThisRun() { bSavingOff = true; }
+	bool IsSavingOff() const { return bSavingOff; }
+
 	/** Fresh game: no powers, no companions, every zone Locked. */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Save")
 	void ResetProgress();
@@ -247,6 +251,7 @@ private:
 	UPROPERTY()
 	FDPProgressData Progress;
 
+	bool bSavingOff = false;
 	bool bPowersSuppressed = false;
 	bool bOvershadowHold = false;
 	bool bScriptedOverride = false;

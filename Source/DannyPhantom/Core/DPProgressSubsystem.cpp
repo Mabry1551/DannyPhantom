@@ -406,6 +406,10 @@ bool UDPProgressSubsystem::IsModifierEnabled(EDPModifier Modifier) const
 
 bool UDPProgressSubsystem::SaveProgress(const FString& SlotName)
 {
+	if (bSavingOff)
+	{
+		return false;          // the test map was opened in this run: its unlock-everything state must not reach a save
+	}
 	UDPProgressSaveGame* Save = Cast<UDPProgressSaveGame>(UGameplayStatics::CreateSaveGameObject(UDPProgressSaveGame::StaticClass()));
 	if (!Save)
 	{
@@ -570,6 +574,19 @@ namespace DPCheats
 			if (UDPProgressSubsystem* P = FromWorld(World))
 			{
 				P->AddHomeworkForTesting(Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 10);
+			}
+		}));
+
+	static FAutoConsoleCommandWithWorldAndArgs StoryFlag(
+		TEXT("DP.StoryFlag"), TEXT("DP.StoryFlag <Name> [0|1]: set (1, the default) or clear (0) a story flag, e.g. DP.StoryFlag AssaultVehicleUnlocked 1."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			UDPProgressSubsystem* P = FromWorld(World);
+			if (P && Args.Num() > 0)
+			{
+				const bool bOn = Args.Num() < 2 || FCString::Atoi(*Args[1]) != 0;
+				P->SetStoryFlag(FName(*Args[0]), bOn);
+				UE_LOG(LogDannyPhantom, Display, TEXT("Story flag %s is now %s"), *Args[0], bOn ? TEXT("set") : TEXT("clear"));
 			}
 		}));
 

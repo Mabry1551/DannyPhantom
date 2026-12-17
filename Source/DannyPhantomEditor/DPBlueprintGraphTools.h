@@ -117,6 +117,9 @@ public:
 
 	/** Changes the typed-in value of one input pin on one node (e.g. a number in a multiply). Returns the old value, or "" if not found. */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static bool ConnectPins(UBlueprint* Blueprint, const FString& GraphName, const FString& FromNode, FName FromPin, const FString& ToNode, FName ToPin);
+
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
 	static FString SetPinDefault(UBlueprint* Blueprint, const FString& GraphName, const FString& NodeName, FName PinName, const FString& NewValue);
 
 	/**

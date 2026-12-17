@@ -6,6 +6,7 @@
 #include "Core/DPProgressSubsystem.h"
 #include "Combat/DPPlayerGuardSubsystem.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Missions/DPMissionSubsystem.h"
@@ -646,6 +647,28 @@ void UDPCombatSubsystem::TickLunge(APawn* Player)
 	}
 }
 
+void UDPCombatSubsystem::TickBeamPose(APawn* Player)
+{
+	if (!ReadBool(Player, TEXT("BeamActive")) && !ReadBool(Player, TEXT("IceBeamActive")))
+	{
+		return;
+	}
+	const ACharacter* Character = Cast<ACharacter>(Player);
+	UAnimInstance* Anim = (Character && Character->GetMesh()) ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	if (!Anim || Anim->IsAnyMontagePlaying())
+	{
+		return;       // his Blueprint's own start and loop are still running
+	}
+	if (!BeamPose)
+	{
+		BeamPose = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/Characters/danny/DannyPhantom/Animations/BeamLoop.BeamLoop"));
+	}
+	if (BeamPose)
+	{
+		Anim->Montage_Play(BeamPose, 1.f);       // the loop ran out while the beam is still firing: hold the pose
+	}
+}
+
 void UDPCombatSubsystem::Dodge()
 {
 	ACharacter* Character = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
@@ -805,6 +828,7 @@ void UDPCombatSubsystem::Tick(float DeltaTime)
 	}
 	TickPowerSlots(Player);
 	TickShieldDrain(Player, DeltaTime);
+	TickBeamPose(Player);
 	TickAttackMode(Player);       // before the lunge: both look at whether an attack has just begun
 	TickMelee(Player);
 	TickLunge(Player);

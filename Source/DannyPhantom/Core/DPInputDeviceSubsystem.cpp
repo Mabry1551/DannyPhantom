@@ -31,9 +31,9 @@ public:
 	virtual bool HandleKeyDownEvent(FSlateApplication& App, const FKeyEvent& Event) override
 	{
 		Tell(Event.GetKey().IsGamepadKey());
-		// The town map and the game tips pause the game and wait for a key. Their keys work here, before anything else,
-		// so they still close if something took the focus away from them (that left the game stuck behind the map).
-		if (GameHasKeys(App, Event.GetUserIndex()) && (UDPTownMapWidget::HandleKeyWhileOpen(Event) || UDPMissionHudWidget::HandleKeyWhileTipUp(Event)))
+		// The town map and the game tips pause the game and wait for a key. Their keys work here, before anything else and
+		// whatever has the keyboard focus (in Play in the editor the focus is often not on them: that left the game stuck).
+		if (UDPTownMapWidget::HandleKeyWhileOpen(Event) || UDPMissionHudWidget::HandleKeyWhileTipUp(Event))
 		{
 			return true;
 		}
@@ -65,27 +65,6 @@ public:
 	virtual const TCHAR* GetDebugName() const override { return TEXT("DPInputWatcher"); }
 
 private:
-	/** The keys are going to the game's screen (or nowhere), not to another window such as the editor during Play in the editor. */
-	bool GameHasKeys(FSlateApplication& App, uint32 UserIndex) const
-	{
-		const UDPInputDeviceSubsystem* O = Owner.Get();
-		const UGameInstance* GI = O ? O->GetGameInstance() : nullptr;
-		const UGameViewportClient* Client = GI ? GI->GetGameViewportClient() : nullptr;
-		const TSharedPtr<SViewport> View = Client ? Client->GetGameViewportWidget() : nullptr;
-		if (!View.IsValid())
-		{
-			return false;
-		}
-		for (TSharedPtr<SWidget> W = App.GetUserFocusedWidget(UserIndex); W.IsValid(); W = W->GetParentWidget())
-		{
-			if (W.Get() == View.Get())
-			{
-				return true;
-			}
-		}
-		return !App.GetUserFocusedWidget(UserIndex).IsValid();
-	}
-
 	void Tell(bool bGamepad) const
 	{
 		if (UDPInputDeviceSubsystem* O = Owner.Get()) { O->Note(bGamepad); }

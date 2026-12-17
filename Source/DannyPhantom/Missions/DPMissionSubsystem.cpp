@@ -127,7 +127,8 @@ void UDPMissionSubsystem::QuickSave()
 	APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController();
 	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
 	UFunction* Fn = Pawn ? Pawn->FindFunction(TEXT("AutoSave")) : nullptr;
-	if (!Fn || Fn->NumParms != 0 || bCutsceneActive)
+	const UDPProgressSubsystem* SaveRules = GetGameInstance()->GetSubsystem<UDPProgressSubsystem>();
+	if (!Fn || Fn->NumParms != 0 || bCutsceneActive || (SaveRules && SaveRules->IsSavingOff()))
 	{
 		return;
 	}

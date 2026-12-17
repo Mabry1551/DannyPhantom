@@ -24,7 +24,11 @@ static FAutoConsoleCommandWithWorld GDPGodMode(TEXT("DP.GodMode"), TEXT("Unlocks
 		Progress->SetStoryFlag(TEXT("MapAllPlaces"));
 		if (APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0))
 		{
-			if (const FBoolProperty* P = FindFProperty<FBoolProperty>(Pawn->GetClass(), TEXT("HasThermos"))) { P->SetPropertyValue_InContainer(Pawn, true); }
+			// his own Blueprint keeps these two itself; without the second he cannot go ghost (so no ghost powers and no defence wheel)
+			for (const TCHAR* Flag : { TEXT("HasThermos"), TEXT("GhostPowersEngaged") })
+			{
+				if (const FBoolProperty* P = FindFProperty<FBoolProperty>(Pawn->GetClass(), Flag)) { P->SetPropertyValue_InContainer(Pawn, true); }
+			}
 		}
 		UE_LOG(LogDannyPhantom, Log, TEXT("God Mode: every power, every house and every map place unlocked"));
 	}));

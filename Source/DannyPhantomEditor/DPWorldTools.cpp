@@ -1,6 +1,9 @@
 #include "DPWorldTools.h"
 
 #include "Editor.h"
+#include "Editor/UnrealEdEngine.h"
+#include "UnrealEdGlobals.h"
+#include "Selection.h"
 #include "Engine/World.h"
 #include "LandscapeSplineControlPoint.h"
 #include "LandscapeSplineSegment.h"
@@ -353,4 +356,40 @@ void UDPWorldTools::CompileNiagaraSystem(UNiagaraSystem* System)
 		System->WaitForCompilationComplete();
 		System->MarkPackageDirty();
 	}
+}
+
+FString UDPWorldTools::CopyActorsToText(const TArray<AActor*>& Actors)
+{
+	FString Text;
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!World || !GUnrealEd)
+	{
+		return Text;
+	}
+	GEditor->SelectNone(false, true, false);
+	for (AActor* Actor : Actors)
+	{
+		if (Actor) { GEditor->SelectActor(Actor, true, false, true); }
+	}
+	GUnrealEd->edactCopySelected(World, &Text);
+	GEditor->SelectNone(false, true, false);
+	return Text;
+}
+
+TArray<AActor*> UDPWorldTools::PasteActorsFromText(const FString& Text)
+{
+	TArray<AActor*> Pasted;
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!World || !GUnrealEd || Text.IsEmpty())
+	{
+		return Pasted;
+	}
+	GEditor->SelectNone(false, true, false);
+	GUnrealEd->edactPasteSelected(World, false, false, false, &Text);
+	for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
+	{
+		if (AActor* Actor = Cast<AActor>(*It)) { Pasted.Add(Actor); }
+	}
+	GEditor->SelectNone(false, true, false);
+	return Pasted;
 }

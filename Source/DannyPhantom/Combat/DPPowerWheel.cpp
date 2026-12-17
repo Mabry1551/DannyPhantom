@@ -439,6 +439,7 @@ bool UDPPowerWheelSubsystem::OpenWheel(int32 Side, bool bByKey)
 	BuildEntries(Side, Player, Entries, Current);
 	if (!PC || Entries.Num() == 0)
 	{
+		UE_LOG(LogDannyPhantom, Log, TEXT("Power wheel: the %s wheel has nothing in it in this form (ghost: %d), so it stays shut"), Side == 0 ? TEXT("attack") : TEXT("defence"), Player && ReadFlag(Player, TEXT("GoneGhost?")) ? 1 : 0);
 		return false;
 	}
 	if (!Widget)
@@ -464,6 +465,7 @@ bool UDPPowerWheelSubsystem::OpenWheel(int32 Side, bool bByKey)
 	PC->SetIgnoreLookInput(true);              // the stick points at powers now, not the camera
 	bLookIgnored = true;
 	UGameSoundLibrary::PlayGameSound(this, TEXT("WheelOpen"));
+	UE_LOG(LogDannyPhantom, Log, TEXT("Power wheel: %s wheel opened with %d powers"), Side == 0 ? TEXT("attack") : TEXT("defence"), Entries.Num());
 	return true;
 }
 
