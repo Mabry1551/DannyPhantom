@@ -1,0 +1,27 @@
+# Where Skulker flies when he breaks off the fight and you chase him.
+# He flies the numbered points once, in order, and gets away at the last one.
+# The last point is above the salvage yard on purpose: the scene with Jack plays there straight after.
+#
+# To change the chase: move a point, add a line, or take one away, then save. Keep the numbers in order.
+# A point is either two numbers (across, up-and-down on the town map) or the name of a place on the map.
+# To make the chase shorter, delete points from the middle. To go back to the old loop round the yard,
+# delete this file.
+
+[Route Skulker chase]
+tag = SkulkerRoute
+height = 900
+1 = Bus: school
+2 = Nasty Burger
+3 = The Park
+4 = -45900, -35650
+5 = Fenton Works
+6 = -53000, -22725
+7 = Sam's house
+8 = -65400, -31000
+9 = -53000, -54000
+10 = -32200, -54000
+11 = -19000, -51000
+
+# Skulker has to stay in the world while he is far from the yard, or the game would remove him mid-chase.
+[Change M10 Skulker]
+Is Spatially Loaded = no

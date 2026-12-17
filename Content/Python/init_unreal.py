@@ -6,6 +6,9 @@ Plugin, enabled in DannyPhantom.uproject). While the editor is open, it checks
 Saved/ClaudeBridge/inbox every half second. Each .py file Claude drops there is run once inside
 the editor, and its printed output (or the error) is written to Saved/ClaudeBridge/outbox.
 Only files in that inbox folder are run. Delete this file to turn the bridge off.
+
+It also starts Game Edits (game_edits.py next to this file), which applies the plain text files in the GameEdits
+folder to the open map. Delete game_edits.py to turn that off.
 """
 
 import contextlib
@@ -28,6 +31,16 @@ HEARTBEAT_SECONDS = 5.0
 WARMUP_TICKS = 60  # let the editor finish loading its startup map first
 
 _state = {"ticks": 0, "since_poll": 0.0, "since_beat": HEARTBEAT_SECONDS, "handle": None}
+
+# Game Edits (the GameEdits folder of plain text files, see GameEdits/START HERE.txt). It is kept apart from the
+# bridge: if it cannot start, or keeps failing, it is switched off and the bridge carries on as before.
+try:
+    import game_edits
+    game_edits.start()
+except Exception:
+    game_edits = None
+    unreal.log_error("[GameEdits] could not start:\n" + traceback.format_exc())
+_edits = {"errors": 0}
 
 
 def _write_atomic(path, text):
@@ -83,6 +96,13 @@ def _tick(delta_seconds):
     _state["ticks"] += 1
     if _state["ticks"] < WARMUP_TICKS:
         return
+    if game_edits is not None and _edits["errors"] < 5:
+        try:
+            game_edits.tick(delta_seconds)
+            _edits["errors"] = 0
+        except Exception:
+            _edits["errors"] += 1
+            unreal.log_error("[GameEdits] " + traceback.format_exc())
     _state["since_poll"] += delta_seconds
     _state["since_beat"] += delta_seconds
     try:

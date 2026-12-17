@@ -77,6 +77,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skulker|Fight")
 	TSubclassOf<AActor> ShotClass;
 
+	/**
+	 * Points with this tag are the route of his getaway chase: he flies them once, in the order of their ChaseNN tags, and
+	 * gets away at the last one. They are placed by GameEdits/Maps/OpenWorldMap/Skulker chase route.txt. With fewer than
+	 * two such points he loops round the yard as before.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skulker|Chase")
+	FName ChaseRouteTag = TEXT("SkulkerRoute");
+
+	/** On a route he gets away after this many seconds even if he has not reached its last point. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skulker|Chase")
+	float ChaseRouteMaxSeconds = 300.f;
+
 	UFUNCTION(BlueprintCallable, Category = "Skulker")
 	void ReceiveDPHit();
 
@@ -188,6 +200,7 @@ private:
 	float ChaseShot = 0.f;
 	int32 ChasePoint = 0;
 	TArray<FVector> ChasePoints;
+	bool bChaseRoute = false;      // true: a route across town, flown once; false: the loop round the yard
 	void BuildChasePoints();
 	void TickChase(float DeltaSeconds, ACharacter* Player);
 	void Launch();

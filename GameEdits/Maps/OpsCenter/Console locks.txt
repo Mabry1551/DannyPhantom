@@ -1,0 +1,10 @@
+# The two consoles in the Ops Center are locked until Technus is let out into one of them.
+# If he was sent back through the portal instead, they stay locked.
+#
+# To make a console work from the start, take the # away from its two lines.
+#
+# [Change Ops Console (town map)]
+# Required Story Flag = None
+#
+# [Change Ops Scanner (haunted zones)]
+# Required Story Flag = None

@@ -1,0 +1,170 @@
+GAME EDITS - change the game with text files, no code
+=====================================================
+
+How it works
+  1. Open the game in the Unreal editor, as usual.
+  2. Change a text file in this folder with Notepad and save it.
+  3. About two seconds later the editor makes the change in the map that is open.
+     Results.txt (in this folder) says in plain words what was done and what went wrong.
+  4. Press Play and look.
+
+Nothing is applied while the game is playing. Stop the game and it catches up.
+Everything can be undone: delete the lines and the thing goes back to how it was.
+The editor's top bar has a "Game Edits" menu: Apply my edits now, Open the GameEdits folder,
+Show what happened last time, Where am I? What did I select?, Refresh the lists of names.
+
+What is in this folder
+  Settings.txt       numbers for the whole game (how long to hold for the power wheel, how many cars, ...)
+  Maps               one folder for each map. Text files in a map's folder change that map.
+  Sounds             drop a sound file in Effects, Ambience or Music and it goes into the game
+  Models             drop a model file (FBX or GLB) here and you can place it in a map
+  Lists              made for you: every name you can use (things, sounds, settings, what is in each map)
+  Results.txt        made for you: what happened the last time
+  _memory            the notebook that makes undo work. Leave it alone.
+
+Rules for the text files
+  A line starting with # is a note to yourself. It does nothing.
+  A block starts with a line in square brackets, then has lines of   name = value
+  Places are numbers: left-right, forward-back, height. Leave the height off to stand it on the ground.
+  You can also use a name as a place:  at = Nasty Burger   or the name of anything in the map.
+  To get numbers: fly the editor camera to the spot, then menu Game Edits > Where am I?
+
+
+WHAT YOU CAN WRITE IN A MAP FILE  (for example Maps/OpenWorldMap/My edits.txt)
+
+Add something new
+    [Add Bench by the fountain]
+    thing = Bench                  (a name from Lists/Things I can add.txt)
+    at = -39500, -43750
+    facing = 90                    (0 to 360, which way it points)
+    size = 1.5                     (1 is normal)
+
+Move, turn, resize or change something that is already there
+    [Change M10 Skulker]           (the name from Lists/Map OpenWorldMap.txt, or click it in the editor)
+    at = -19000, -51000, 900
+    Leash Radius = 4000            (any setting the thing has; see "Where am I? What did I select?")
+
+Give something a tag (the tags it already has stay; delete the line and yours are taken off again)
+    [Change Mr Lancer]
+    tags = NoOvershadow            (Danny can overshadow anyone. This tag makes one person off limits.)
+
+Give a character or a thing a different model (delete the lines and the old look comes back)
+    [Change M5 Star]
+    model = Valerie                (a name from Lists/Things I can add.txt: CHARACTER MODELS for people, MODELS for things)
+    model size = 0.87              (1 is normal. The 13 December character models look right at 0.87)
+    Idle Animation = Valerie_Idle  (for story characters: what they do while standing. Names are under ANIMATIONS)
+
+Give every thing with the same name a model, standing where the old one stood
+    [Swap Locker]                  (a star stands for anything: [Swap * Student Desk])
+    model = School_Locker
+    front = open side              (which way its front goes: open side, north, south, east, west, a number,
+                                    toward Something, away from Something)
+    turn = 180                     (add this if they come out facing the wrong way)
+    fit = yes                      (stretch the model to fill the old thing's space exactly)
+
+Hide something (it is gone in the game, and comes back if you delete the block)
+    [Hide Some Old Fence]
+
+A sound that plays at a place
+    [Sound Fountain]
+    sound = Amb_Park
+    at = -39500, -43750
+    distance = 1500                (how far away it can be heard)
+    volume = 0.8
+
+A background sound for a whole area (replaces the map's own background sound while you are inside)
+    [Sound area Park]
+    sound = Amb_Park
+    at = -39500, -43500, 400
+    area = 6600, 5800, 1600        (wide, deep, tall)
+    missions = M5, M8              (only during these missions; leave out for always)
+    music off = yes
+
+Ghosts that haunt an area
+    [Ghosts Park haunting]
+    ghost = GenericGhost
+    at = -39500, -43750
+    area = 4000, 4000, 800
+    count = 4                      (how many at once)
+    respawn = 20                   (seconds before a beaten one comes back)
+    zone = Park                    (they appear while this zone is haunted)
+
+A route for a character to follow
+    [Route Skulker chase]
+    tag = SkulkerRoute
+    height = 900                   (how high above the ground and roofs)
+    1 = -22760, -43720
+    2 = Nasty Burger
+    3 = The Park
+
+A marker the game can find by its tag (mission targets and the like)
+    [Spot Picnic meeting place]
+    at = -39000, -44000
+    tags = M8_Picnic
+
+A light
+    [Light Lamp by the bench]
+    at = -39500, -43700
+    height = 350
+    brightness = 8000
+    colour = warm                  (white, warm, cold, red, green, ghost green, blue, yellow, orange, purple, pink)
+    reach = 1200
+
+
+WHAT YOU CAN WRITE IN Settings.txt
+
+A game-wide number (all of them are in Lists/Settings I can change.txt)
+    DP.WheelHoldSeconds = 1.25
+
+Who Danny can overshadow
+    DP.OvershadowAnyone = 1        (1: anyone who is a person. 0: only townspeople and things tagged CanOvershadow)
+
+Change every one of a kind (every ghost of that kind, in every map)
+    [Kind GenericGhost]
+    Health = 150
+
+Give every one of a kind a model (every student of that kind, in every map)
+    [Kind Student_1]
+    model = Valerie
+    model size = 0.87
+
+Stop edits being applied by themselves (then use menu Game Edits > Apply my edits now)
+    auto apply = no
+
+
+TECHNUS AND THE COMPUTER
+  Let out of the thermos into a computer, Technus unlocks it. Sent through the portal, he is gone and it stays locked.
+  The Ops Center consoles are computers. To make another spot one, see Maps/FentonWorks/Technus and the computer.txt
+
+SOUNDS
+  Sounds/Effects    game sounds. Name the file after the sound it replaces, without "SFX_".
+                    Example: PortalSendBack.wav replaces the portal sound. Names: Tools/Audio/README_sfx_names.txt
+  Sounds/Ambience   background loops. Example: Amb_Park.wav, or Park.wav (the "Amb_" is added for you).
+  Sounds/Music      music. Mus_Explore, Mus_Fight, Mus_Boss, or a new name to use in a [Sound] block.
+  WAV files work best. To change a sound again, save the new file over the old one.
+
+MODELS
+  Drop Fruit Stand.fbx (or .glb) into Models. Then in a map file:   thing = Fruit Stand
+  You can keep them tidy in folders inside Models (one level deep). A model you drop in becomes solid.
+  To put a model on something that is already in a map, use  model = ...  in a [Change] or [Swap] block (see above).
+
+THE SCHOOL'S FURNITURE
+  Casper High was built from plain grey blocks. Maps/Casper_High/School models.txt gives each kind of block a model:
+  lockers, desks, chalkboards, bookshelves, lunch tables, the trophy case and so on. The models are in Models/School.
+  Open the Casper_High map in the editor and they go in by themselves. After that you can turn or move any one of
+  them by hand in the editor and it stays that way. Delete a block in that file to get the plain block back.
+  The models are simple shapes in flat colours. To use a better one, drop it into Models and write its name on the
+  model line. The stage, bleachers, stairs, banners, hoop poles and the freezer are still plain blocks.
+
+CHARACTER MODELS NOT IN THE STORY YET
+  These were imported on 13 December and no character uses them: Dani, DanPhantom, Johnny13, Kitty, SpectraHuman,
+  SpectraPhantom, Valerie, DannyRobotSuit. Put one on any character with a  model = ...  line.
+  A model moves only with animations made for it. On a story character, set Idle Animation to one of that model's own.
+  The students and townspeople walk with the stand-in's animations, so a new model on them will slide without moving
+  its legs until it has walking animations of its own set up in Unreal.
+
+IF SOMETHING DOES NOT HAPPEN
+  Open Results.txt. Problems are listed first, with the file and line and the closest names it knows.
+  A misspelled name is the usual cause. Copy names from the Lists folder.
+  The map folder must be named exactly like the map. Results.txt tells you the open map's name.
+  Edits for a map are made when that map is open in the editor.

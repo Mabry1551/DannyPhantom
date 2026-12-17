@@ -83,6 +83,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Powers")
 	bool ArePowersSuppressed() const { return bPowersSuppressed; }
 
+	/** While Danny is inside someone: his attack and defence powers are held back, but going ghost and flight still count as his (he must stay a ghost in there). Not saved. */
+	void SetOvershadowHold(bool bHold) { bOvershadowHold = bHold; }
+
 	/** While on, every power check passes. The mission system switches it on for the moment it triggers one of Danny's powers itself (e.g. a scripted transformation before the player has unlocked going ghost). */
 	void SetScriptedOverride(bool bOn) { bScriptedOverride = bOn; }
 
@@ -245,6 +248,7 @@ private:
 	FDPProgressData Progress;
 
 	bool bPowersSuppressed = false;
+	bool bOvershadowHold = false;
 	bool bScriptedOverride = false;
 
 	static constexpr int32 MaxPowerLevel = 3;

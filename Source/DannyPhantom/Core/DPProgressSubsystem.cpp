@@ -86,7 +86,8 @@ bool UDPProgressSubsystem::IsPowerUnlocked(EDPPower Power) const
 
 bool UDPProgressSubsystem::CanUsePower(EDPPower Power) const
 {
-	return bScriptedOverride || (!bPowersSuppressed && IsPowerUnlocked(Power) && !IsPowerCoolingDown(Power));
+	const bool bHeld = bOvershadowHold && Power != EDPPower::GoingGhost && Power != EDPPower::Flight;
+	return bScriptedOverride || (!bPowersSuppressed && !bHeld && IsPowerUnlocked(Power) && !IsPowerCoolingDown(Power));
 }
 
 void UDPProgressSubsystem::UnlockPower(EDPPower Power)
@@ -466,6 +467,7 @@ void UDPProgressSubsystem::ResetProgress()
 		Progress.ZoneStates.Add(Zone, EDPZoneState::Locked);
 	}
 	bPowersSuppressed = false;
+	bOvershadowHold = false;
 	if (UEcoWalletSubsystem* Wallet = GetGameInstance()->GetSubsystem<UEcoWalletSubsystem>())
 	{
 		Wallet->SetData(Progress.Wallet);      // a new game starts with an empty wallet

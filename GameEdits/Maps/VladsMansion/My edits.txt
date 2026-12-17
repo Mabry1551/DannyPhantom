@@ -1,0 +1,26 @@
+# Edits for the map VladsMansion. How to write them: see START HERE.txt in the GameEdits folder.
+# Names of everything in this map: Lists/Map VladsMansion.txt (made when the map is opened in the editor).
+# Lines starting with # do nothing. Take the # away from the example to try it.
+
+# [Light My first light]
+# at = 0, 0
+# height = 400
+# brightness = 8000
+# colour = ghost green
+
+# ---- Road trip (mission M12). These pieces are there after Tools/ClaudeBridgeLib/road_trip.py has been run once. ----
+
+# Vlad Masters at the party is a party guest standing in for him. Give him his own model when you have one:
+# [Change M12 Vlad Masters (stand-in)]
+# model = Vlad_Masters
+# model size = 0.87
+
+# The hunter armour Danny overshadows is a metal cylinder. Give it a real suit of armour:
+# [Swap Hunter Armour]
+# model = Hunter_Armour
+# fit = yes
+
+# More or fewer ghost bats, and how tough they are
+# [Change M12 Ghost Bats (hall)]
+# Ghost Count = 12
+# Health Scale = 0.5

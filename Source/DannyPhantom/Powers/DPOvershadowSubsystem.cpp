@@ -37,6 +37,7 @@
 #include "Reputation/DPReputationGlue.h"
 
 static TAutoConsoleVariable<int32> CVarDPOvershadow(TEXT("DP.Overshadow"), 1, TEXT("1: Danny can overshadow people once the power is unlocked. 0: off."));
+static TAutoConsoleVariable<int32> CVarDPOvershadowAnyone(TEXT("DP.OvershadowAnyone"), 1, TEXT("1: Danny can overshadow any person in the level. 0: only townspeople and actors tagged CanOvershadow."));
 static FAutoConsoleCommandWithWorld CmdDPUnlockOvershadow(TEXT("DP.UnlockOvershadow"), TEXT("Unlocks the Overshadow power (for testing)."),
 	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 	{
@@ -48,7 +49,12 @@ namespace
 	const TCHAR* PowerStat = TEXT("NewEnumerator3");       // the power bar (the HUD shows this stat / 100)
 	const TCHAR* HealthStat = TEXT("NewEnumerator0");
 	const FName CanTag(TEXT("CanOvershadow"));
+	const FName ShadowNoTag(TEXT("NoOvershadow"));
+	const FName ShadowEnemyTag(TEXT("Enemy"));
+	const FName ShadowBossTag(TEXT("Boss"));
 	const float EnterSeconds = 0.4f;
+	const float LeaveGuardSeconds = 0.6f;                   // a press this soon after getting in is the same press, not "leave"
+	const float TroubleSeconds = 0.5f;                      // how long a reason from Danny's own Blueprint must last before it counts
 	const float WalkSpeed = 170.f;                          // a person's walk; sprint makes it their run
 
 	bool ReadBool(const UObject* Object, const TCHAR* Name)
@@ -73,6 +79,21 @@ namespace
 		const UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(Context);
 		FDPObjective Objective;
 		return (Missions && Missions->GetCurrentObjective(Objective)) ? Objective.AllowOvershadowTag : NAME_None;
+	}
+
+	// A character Danny can step into: somebody with a body who is not a ghost, an enemy or a boss, and not marked NoOvershadow.
+	bool IsPerson(const ACharacter* Who)
+	{
+		if (!Who || Who->IsPlayerControlled() || Who->ActorHasTag(ShadowNoTag) || Who->ActorHasTag(ShadowEnemyTag) || Who->ActorHasTag(ShadowBossTag))
+		{
+			return false;
+		}
+		const FString ClassName = Who->GetClass()->GetName();
+		if (ClassName.Contains(TEXT("Ghost")) || ClassName.Contains(TEXT("Boss")))
+		{
+			return false;
+		}
+		return Who->GetMesh() && Who->GetMesh()->GetSkeletalMeshAsset();
 	}
 }
 
@@ -260,13 +281,21 @@ AActor* UDPOvershadowSubsystem::FindTarget(const ACharacter* Player) const
 		UGameplayStatics::GetAllActorsWithTag(this, Allow, Tagged);
 		Candidates.Append(Tagged);
 	}
+	if (CVarDPOvershadowAnyone.GetValueOnGameThread() != 0)
+	{
+		// anyone: story characters, family, friends and every other person standing in the level
+		for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
+		{
+			if (IsPerson(*It)) { Candidates.Add(*It); }
+		}
+	}
 	const APlayerController* PC = Cast<APlayerController>(Player->GetController());
 	const FVector Facing = (PC ? PC->GetControlRotation() : Player->GetActorRotation()).Vector().GetSafeNormal2D();
 	AActor* Best = nullptr;
 	float BestDist = Range;
 	for (AActor* A : Candidates)
 	{
-		if (!A || A == Player || A->IsHidden() || A->IsActorBeingDestroyed())
+		if (!A || A == Player || A->IsHidden() || A->IsActorBeingDestroyed() || A->ActorHasTag(ShadowNoTag))
 		{
 			continue;
 		}
@@ -300,7 +329,8 @@ void UDPOvershadowSubsystem::ButtonPressed()
 {
 	if (State == EState::Inside)
 	{
-		Release();
+		// the press that sent him in can arrive again a moment later (a held button, a second binding): that is not "leave"
+		if (InsideTime >= LeaveGuardSeconds) { Release(); }
 		return;
 	}
 	ACharacter* Player = GetDanny();
@@ -375,12 +405,15 @@ void UDPOvershadowSubsystem::FinishEntering()
 	Move->MaxWalkSpeed = WalkSpeed;
 	if (UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(this))
 	{
-		bSavedSuppressed = Progress->ArePowersSuppressed();
-		Progress->SetPowersSuppressed(true);
-		bSuppressedByUs = true;
+		// his attacks and shields are held back in there. Going ghost and flight are left alone on purpose: switching
+		// every power off may make his own Blueprint change him back to Fenton, which would throw him straight out again.
+		Progress->SetOvershadowHold(true);
+		bHoldingPowers = true;
 	}
 	SwapInput(true);
 	State = EState::Inside;
+	InsideTime = 0.f;
+	TroubleTime = 0.f;
 	GlowTimer = 0.f;
 	HostLoop = nullptr;
 	if (!ReportTag.IsNone())
@@ -412,12 +445,29 @@ void UDPOvershadowSubsystem::HoldHost(float DeltaTime)
 {
 	ACharacter* Player = Danny.Get();
 	AActor* Target = Host.Get();
+	if (!Player || !Target || Target->IsActorBeingDestroyed())
+	{
+		ThrowOut(TEXT("the person is gone"), FText::GetEmpty());
+		return;
+	}
+	InsideTime += DeltaTime;
 	const UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this);
+	if (Missions && Missions->IsCutscenePlaying())
+	{
+		ThrowOut(TEXT("a cutscene started"), FText::GetEmpty());
+		return;
+	}
+	// What Danny's own Blueprint reports (his form, his health) has to stay that way for a moment before it counts,
+	// so one odd reading in the frame he arrives cannot throw him straight back out.
 	double Health = 1.0;
 	UDPPowerLibrary::CallStat(Player, TEXT("Stat Check"), HealthStat, 0.0, Health);
-	if (!Player || !Target || Target->IsActorBeingDestroyed() || !ReadBool(Player, TEXT("GoneGhost?")) || Health <= 0.0 || (Missions && Missions->IsCutscenePlaying()))
+	const bool bHuman = !ReadBool(Player, TEXT("GoneGhost?"));
+	const bool bDown = Health <= 0.0;
+	TroubleTime = (bHuman || bDown) ? TroubleTime + DeltaTime : 0.f;
+	if (TroubleTime >= TroubleSeconds)
 	{
-		Release();
+		if (bDown) { ThrowOut(TEXT("his health is gone"), FText::GetEmpty()); }
+		else { ThrowOut(TEXT("he is no longer in ghost form (GoneGhost? is false)"), NSLOCTEXT("DP", "OvershadowOutHuman", "Overshadow ended: you changed back to Danny Fenton.")); }
 		return;
 	}
 	if (!Player->IsHidden()) { Player->SetActorHiddenInGame(true); }
@@ -425,6 +475,16 @@ void UDPOvershadowSubsystem::HoldHost(float DeltaTime)
 	const FVector Feet = Player->GetActorLocation() - FVector(0.f, 0.f, DannyHalf);
 	Target->SetActorLocationAndRotation(Feet + FVector(0.f, 0.f, HostHalf), FRotator(0.f, Player->GetActorRotation().Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 	SetHostPose(Player->GetVelocity().Size2D() > 20.f);
+	if (!Target->IsA<ADPCitizen>())
+	{
+		if (ACharacter* C = Cast<ACharacter>(Target))
+		{
+			// a character with its own animation set-up reads how fast it is moving: hand it Danny's speed
+			const FVector Speed = Player->GetVelocity();
+			C->GetCharacterMovement()->Velocity = Speed;
+			C->GetCapsuleComponent()->ComponentVelocity = Speed;
+		}
+	}
 	GlowTimer -= DeltaTime;
 	if (GlowTimer <= 0.f)
 	{
@@ -440,8 +500,7 @@ void UDPOvershadowSubsystem::HoldHost(float DeltaTime)
 		if (Power <= 3.0)
 		{
 			// out of power: thrown out while still a ghost, before the Blueprint's own empty-power change-back can happen in front of people
-			UE_LOG(LogDannyPhantom, Log, TEXT("Overshadow: out of power"));
-			Release();
+			ThrowOut(TEXT("out of ghost power"), NSLOCTEXT("DP", "OvershadowOutPower", "Overshadow ended: your ghost power ran low."));
 		}
 	}
 }
@@ -516,10 +575,20 @@ void UDPOvershadowSubsystem::RestoreGlobal()
 	InputSub = nullptr;
 	AddedContext = nullptr;
 	RemovedContexts.Reset();
-	if (bSuppressedByUs)
+	if (bHoldingPowers)
 	{
-		bSuppressedByUs = false;
-		if (UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(this)) { Progress->SetPowersSuppressed(bSavedSuppressed); }
+		bHoldingPowers = false;
+		if (UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(this)) { Progress->SetOvershadowHold(false); }
+	}
+}
+
+void UDPOvershadowSubsystem::ThrowOut(const TCHAR* Why, const FText& Tip)
+{
+	UE_LOG(LogDannyPhantom, Log, TEXT("Overshadow ended after %.1f s inside: %s"), InsideTime, Why);
+	Release();
+	if (!Tip.IsEmpty())
+	{
+		if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this)) { Missions->ShowTip(Tip, 5.f); }
 	}
 }
 
@@ -581,6 +650,8 @@ void UDPOvershadowSubsystem::Release()
 			Target->SetActorTickEnabled(bHostTicked);
 			if (ACharacter* C = Cast<ACharacter>(Target))
 			{
+				C->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+				C->GetCapsuleComponent()->ComponentVelocity = FVector::ZeroVector;
 				C->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 				if (AAIController* AI = Cast<AAIController>(C->GetController()))
 				{

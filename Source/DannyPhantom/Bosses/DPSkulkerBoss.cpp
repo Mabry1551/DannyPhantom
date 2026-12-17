@@ -139,6 +139,16 @@ void ADPSkulkerBoss::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		Missions->OnObjectiveChanged.RemoveDynamic(this, &ADPSkulkerBoss::HandleObjectiveChanged);
 		Missions->OnMissionStarted.RemoveDynamic(this, &ADPSkulkerBoss::HandleMissionEvent);
 		Missions->OnMissionCompleted.RemoveDynamic(this, &ADPSkulkerBoss::HandleMissionEvent);
+		// The chase can lead far from the yard. If the world unloads him part-way through it, he has got away all the
+		// same: clear the chase bar and finish the step, so the mission cannot be left waiting for him.
+		if (EndPlayReason == EEndPlayReason::RemovedFromWorld && Phase == EDPSkulkerPhase::Escaping && !bEscapeReported)
+		{
+			bEscapeReported = true;
+			UE_LOG(LogDannyPhantom, Log, TEXT("Skulker was unloaded during the chase: counted as escaped"));
+			Missions->SetBossBar(FText::GetEmpty(), 0.f, 0, 0);
+			Missions->ShowCallout(FText::GetEmpty(), FText::GetEmpty());
+			Missions->ReportObjectiveEvent(EDPObjectiveType::Custom, FightTag, 1);
+		}
 	}
 	Super::EndPlay(EndPlayReason);
 }
@@ -250,7 +260,7 @@ void ADPSkulkerBoss::SetPhase(EDPSkulkerPhase NewPhase)
 	}
 	if (Phase == EDPSkulkerPhase::Escaping)
 	{
-		// he breaks off and runs a loop round the yard and the streets; the chase always ends with him getting away
+		// he breaks off and runs: across town if a route is placed, else a loop round the yard; he always gets away in the end
 		EscapeTime = 0.f;
 		bEscapeReported = false;
 		bChasing = true;
@@ -681,16 +691,41 @@ void ADPSkulkerBoss::TickFlight(float DeltaSeconds, ACharacter* Player)
 	SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(0.f, (PlayerLoc - Loc).Rotation().Yaw, 0.f), DeltaSeconds, 6.f));
 }
 
-// Waypoints of the chase: points placed in the level and tagged SkulkerChase (in their order), else a ring round his home.
+// Waypoints of the chase. First choice: a route across town, points tagged ChaseRouteTag, flown once from first to last.
+// Else the loop: points tagged SkulkerChase round the yard, else a ring round his home.
 void ADPSkulkerBoss::BuildChasePoints()
 {
 	ChasePoints.Reset();
+	bChaseRoute = false;
+	// order: the number in the point's ChaseNN tag (Chase01, Chase02, ...), wherever that tag sits in its list
+	auto Order = [](const AActor& A) -> int32
+	{
+		for (const FName& Tag : A.Tags)
+		{
+			const FString Text = Tag.ToString();
+			if (Text.Len() > 5 && Text.StartsWith(TEXT("Chase")) && FChar::IsDigit(Text[5])) { return FCString::Atoi(*Text.Mid(5)); }
+		}
+		return 0;
+	};
 	TArray<AActor*> Tagged;
-	UGameplayStatics::GetAllActorsWithTag(this, TEXT("SkulkerChase"), Tagged);
-	// order: the second tag of each point (Chase01, Chase02, ...)
-	auto Order = [](const AActor& A) { return A.Tags.Num() > 1 ? A.Tags[1].ToString() : FString(); };
+	UGameplayStatics::GetAllActorsWithTag(this, ChaseRouteTag, Tagged);
+	if (Tagged.Num() >= 2)
+	{
+		bChaseRoute = true;
+	}
+	else
+	{
+		Tagged.Reset();
+		UGameplayStatics::GetAllActorsWithTag(this, TEXT("SkulkerChase"), Tagged);
+	}
 	Tagged.Sort([&Order](const AActor& A, const AActor& B) { return Order(A) < Order(B); });
 	for (const AActor* A : Tagged) { ChasePoints.Add(A->GetActorLocation()); }
+	if (bChaseRoute)
+	{
+		ChasePoint = 0;      // a route starts at its first point
+		UE_LOG(LogDannyPhantom, Log, TEXT("Skulker chase: a route of %d points"), ChasePoints.Num());
+		return;
+	}
 	if (ChasePoints.Num() < 3)
 	{
 		ChasePoints.Reset();
@@ -726,7 +761,15 @@ void ADPSkulkerBoss::TickChase(float DeltaSeconds, ACharacter* Player)
 	const FVector Step = (Target - Loc).GetClampedToMaxSize(Speed * DeltaSeconds);
 	SetActorLocation(Loc + Step, false);
 	if (!Step.IsNearlyZero()) { SetActorRotation(FMath::RInterpTo(GetActorRotation(), Step.Rotation(), DeltaSeconds, 5.f)); }
-	if (FVector::Dist(GetActorLocation(), Target) < 180.f && ChasePoints.Num() > 0) { ChasePoint = (ChasePoint + 1) % ChasePoints.Num(); }
+	if (FVector::Dist(GetActorLocation(), Target) < 180.f && ChasePoints.Num() > 0)
+	{
+		if (bChaseRoute && ChasePoint >= ChasePoints.Num() - 1)
+		{
+			Launch();      // the end of the route: he is gone
+			return;
+		}
+		ChasePoint = (ChasePoint + 1) % ChasePoints.Num();
+	}
 	// staying close fills the meter, falling behind lets it drain
 	ChaseMeter = FMath::Clamp(ChaseMeter + (Gap < 1000.f ? DeltaSeconds / 14.f : -DeltaSeconds / 40.f), 0.f, 1.f);
 	if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
@@ -740,7 +783,8 @@ void ADPSkulkerBoss::TickChase(float DeltaSeconds, ACharacter* Player)
 		ChaseShot = FMath::FRandRange(2.5f, 4.f);
 		FireShotAt(PlayerLoc);
 	}
-	if ((ChaseMeter >= 1.f && ChaseTime >= 15.f) || ChaseTime >= 35.f)
+	// round the yard the chase is short; on a route it lasts until the last point (or far too long)
+	if (bChaseRoute ? ChaseTime >= ChaseRouteMaxSeconds : ((ChaseMeter >= 1.f && ChaseTime >= 15.f) || ChaseTime >= 35.f))
 	{
 		Launch();
 	}

@@ -1,0 +1,26 @@
+# Numbers for the whole game. One per line:   name = value
+# Every setting and what it does is in Lists/Settings I can change.txt (made the first time the editor opens).
+# Delete a line (or put # in front of it) and the setting goes back to normal.
+
+# How long a trigger must be held before its power wheel opens, in seconds.
+# It was 0.25. One second longer stops it opening by accident.
+DP.WheelHoldSeconds = 1.25
+
+# More examples. Take the # away to switch one on.
+# DP.TrafficCars = 12          how many cars drive around at once
+# DP.SprintFactor = 1.6        how much faster sprinting is
+# DP.ShowDamage = 1            show a number over the target on every hit
+# DP.Night = 1                 always night (0 = always day, -1 = follow the mission)
+
+# The two Plasmius fights of the road trip (mission M12). Take the # away to change one.
+# DP.VladCopies = 4            first fight: how many copies of himself he fights with
+# DP.VladLossSeconds = 60      first fight: it ends after this many seconds (Danny is meant to lose it)
+# DP.VladLossHealth = 0.3      first fight: it also ends when Danny's health is down to this share (0.3 = 30%)
+# DP.VladShotEvery = 2.5       second fight: seconds between his shots at Jack
+# DP.VladShotsToBlock = 5      second fight: how many shots Danny has to get in the way of
+# DP.VladJackHits = 3          second fight: after this many hits on Jack the blocked count starts again
+# DP.VladShieldHits = 2        second fight: how many Ecto-Balls crack his shield and end the fight
+
+# Change every ghost of one kind, in every map. The names a kind understands are its settings in the editor.
+# [Kind GenericGhost]
+# Health = 150

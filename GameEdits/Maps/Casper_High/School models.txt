@@ -1,0 +1,171 @@
+# The models for the furniture in Casper High.
+#
+# The school was first built from plain grey blocks. Each block below gives every thing with that name the model on
+# its "model" line. The models are the small files in GameEdits/Models/School.
+#
+# To change one:
+#   model = ...        any model's name (the names are in Lists/Things I can add.txt)
+#   turn = 90          turn it a quarter (90), a half (180) or three quarters (270) if it faces the wrong way
+#   front = ...        which way its front goes: open side (away from the nearest wall), north, south, east, west,
+#                      a number (0 to 360), "toward Something" or "away from Something" (the name of a thing in the map)
+#   model size = 1.2   make it bigger or smaller
+#   fit = yes          stretch it to fill the space of the block it replaces exactly
+# To get a plain block back, delete its block here. Delete this whole file and the school goes back to the blocks.
+# A star (*) in a name stands for anything: "* Student Desk" is the student desks of every classroom.
+
+[Swap Locker]
+model = School_Locker
+front = open side
+
+[Swap Danny's Locker]
+model = School_Locker
+front = open side
+
+[Swap * Locker Bank]
+model = School_LockerBank
+front = open side
+
+[Swap Trophy Case]
+model = School_TrophyCase
+front = open side
+
+[Swap Trophy]
+model = School_Trophy
+
+[Swap Reception Counter]
+model = School_ReceptionCounter
+front = open side
+
+[Swap Principal Ishiyama's Desk]
+model = School_OfficeDesk
+front = open side
+
+[Swap Mr. Lancer's Desk]
+model = School_OfficeDesk
+front = open side
+
+[Swap Guidance Desk]
+model = School_OfficeDesk
+front = open side
+
+[Swap Mrs. Tetslaff's Desk]
+model = School_OfficeDesk
+front = open side
+
+[Swap * Teacher Desk]
+model = School_TeacherDesk
+front = away from Chalkboard
+
+[Swap * Student Desk]
+model = School_StudentDesk
+front = toward Chalkboard
+
+[Swap * Chalkboard]
+model = School_Chalkboard
+front = open side
+
+[Swap Bookshelf]
+model = School_LibraryBookshelf
+
+[Swap Mr. Lancer's Bookshelf]
+model = School_OfficeBookshelf
+front = open side
+
+[Swap Janitor Shelves]
+model = School_JanitorShelves
+front = open side
+
+[Swap Pantry Shelves]
+model = School_PantryShelves
+front = open side
+
+[Swap Equipment Shelf]
+model = School_EquipmentShelf
+front = open side
+
+[Swap Nurse's Cot]
+model = School_NurseCots
+
+[Swap Guidance Couch]
+model = School_GuidanceCouch
+front = open side
+
+[Swap Lounge Couch]
+model = School_LoungeCouch
+front = open side
+
+[Swap Lounge Table]
+model = School_LoungeTable
+
+[Swap Art Table]
+model = School_ArtTable
+
+[Swap Lunch Table]
+model = School_LunchTable
+
+[Swap Newspaper Table]
+model = School_NewspaperTable
+
+[Swap Prep Table]
+model = School_PrepTable
+
+[Swap Computer Table]
+model = School_ComputerTable
+
+[Swap Bench]
+model = School_CafeteriaBench
+
+[Swap Boys' Bench]
+model = School_LockerRoomBench
+
+[Swap Girls' Bench]
+model = School_LockerRoomBench
+
+[Swap Sinks *]
+model = School_Sinks
+front = open side
+
+[Swap Lab Counter]
+model = School_LabCounter
+front = open side
+
+[Swap Serving Counter]
+model = School_ServingCounter
+front = west
+
+[Swap Stoves]
+model = School_Stoves
+front = open side
+
+[Swap Library Desk]
+model = School_LibraryDesk
+front = open side
+
+[Swap Mop Bucket]
+model = School_MopBucket
+
+[Swap Monitor]
+model = School_Monitor
+front = north
+
+[Swap Hi-Lites Corkboard]
+model = School_Corkboard
+front = open side
+
+[Swap Band Chair]
+model = School_BandChair
+front = north
+
+[Swap Piano]
+model = School_Piano
+front = open side
+
+[Swap Backboard]
+model = School_Backboard
+front = toward Backboard
+
+# The three haunted computers of mission 11 still use the speaker model as a stand-in.
+# Take the # off these three lines to give them the old computer with the green screen.
+#[Swap M11 Haunted Computer*]
+#model = School_Computer
+#model size = 2
