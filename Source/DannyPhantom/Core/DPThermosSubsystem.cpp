@@ -34,6 +34,7 @@
 #include "TimerManager.h"
 #include "UObject/UnrealType.h"
 #include "Bosses/DPLunchLadyBoss.h"
+#include "Bosses/DPTechnusBoss.h"
 #include "Reputation/DPReputationGlue.h"
 #include "Core/DPProgressSubsystem.h"
 #include "Missions/DPMissionSubsystem.h"
@@ -498,6 +499,30 @@ bool UDPThermosSubsystem::TryCapture(const APawn* Pawn)
 				return true;
 			}
 			break;          // his suit is still running; the thermos does nothing to him
+		}
+		if (ADPTechnusBoss* Technus = Cast<ADPTechnusBoss>(Ghost))
+		{
+			if (PullingNow.Contains(Technus))
+			{
+				return true;
+			}
+			if (Technus->CanThermosCapture(Pawn))
+			{
+				Technus->NotifyCaptureStarted();
+				TWeakObjectPtr<ADPTechnusBoss> WeakBoss = Technus;
+				TWeakObjectPtr<const APawn> WeakPawn = Pawn;
+				PlayPullIn(Technus, Pawn, true, [WeakBoss, WeakPawn]()
+				{
+					if (WeakBoss.IsValid() && WeakPawn.IsValid() && WeakBoss->TryThermosCapture(const_cast<APawn*>(WeakPawn.Get())))
+					{
+						UE_LOG(LogDannyPhantom, Log, TEXT("Thermos: Technus captured"));
+						UDPReputationGlue::Fire(WeakPawn.Get(), TEXT("BossBeaten"), WeakPawn->GetActorLocation(), nullptr, TEXT("Boss:Technus"));
+						UGameSoundLibrary::PlayGameSound(WeakPawn.Get(), TEXT("ThermosCapture"));
+					}
+				});
+				return true;
+			}
+			break;          // not worn down yet; the thermos does nothing to him
 		}
 		if (ADPLunchLadyBoss* Lady = Cast<ADPLunchLadyBoss>(Ghost))
 		{

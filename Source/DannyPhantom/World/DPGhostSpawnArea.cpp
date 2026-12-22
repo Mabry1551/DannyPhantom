@@ -95,9 +95,9 @@ void ADPGhostSpawnArea::TopUp()
 bool ADPGhostSpawnArea::SpawnOne()
 {
 	UWorld* World = GetWorld();
-	if (!World || !GhostClass)
+	if (!World || !GhostClass || !UDPProgressSubsystem::IsTutorialOver(this))
 	{
-		return false;
+		return false;      // (no ghosts in town during the tutorial)
 	}
 	const FVector Point = UKismetMathLibrary::RandomPointInBoundingBox(Area->GetComponentLocation(), Area->GetScaledBoxExtent());
 	FVector Location = Point;

@@ -22,6 +22,9 @@ public:
 	static void Toggle(APlayerController* Player);
 	static bool IsOpen();
 
+	/** Opens the map with one place marked "Go here" (a pulsing ring), e.g. where a mission step sends Danny next. */
+	static void OpenWithTarget(APlayerController* Player, const FVector& Where);
+
 	/**
 	 * Called for every key before anything else sees it (see DPInputDeviceSubsystem). While the map is up, its close
 	 * keys (B, Start, View, Esc, M, Backspace) close it whatever has the keyboard focus; true if the key was the map's.
@@ -61,5 +64,8 @@ private:
 	double OpenedAt = 0.0;
 	bool bRestored = false;
 	static TWeakObjectPtr<UDPTownMapWidget> Current;
+	static TOptional<FVector> Highlight;
+	UPROPERTY(Transient)
+	TObjectPtr<class UBorder> HighlightRing;
 	static double ClosedAt;
 };

@@ -64,6 +64,7 @@ void UDPTownMapWidget::CloseNow(const TCHAR* Why)
 {
 	UE_LOG(LogDannyPhantom, Log, TEXT("Town map: closing (%s) after %.1f s"), Why, FPlatformTime::Seconds() - OpenedAt);
 	ClosedAt = FPlatformTime::Seconds();
+	Highlight.Reset();
 	UGameSoundLibrary::PlayGameSound(this, TEXT("MenuBack"));
 	Restore();
 	RemoveFromParent();
@@ -91,6 +92,23 @@ bool UDPTownMapWidget::HandleKeyWhileOpen(const FKeyEvent& Event)
 		Map->CloseNow(TEXT("a key"));
 	}
 	return true;
+}
+
+TOptional<FVector> UDPTownMapWidget::Highlight;
+
+void UDPTownMapWidget::OpenWithTarget(APlayerController* Player, const FVector& Where)
+{
+	if (IsOpen())
+	{
+		Current->CloseNow(TEXT("reopening with a target"));
+	}
+	ClosedAt = 0.0;
+	Highlight = Where;
+	Toggle(Player);
+	if (!IsOpen())
+	{
+		Highlight.Reset();       // it could not open (paused, in a scene): no stale mark next time
+	}
 }
 
 void UDPTownMapWidget::Toggle(APlayerController* Player)
@@ -181,6 +199,11 @@ FReply UDPTownMapWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, co
 void UDPTownMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (HighlightRing)
+	{
+		const float Pulse = 1.f + 0.35f * FMath::Sin(float(FPlatformTime::Seconds() - OpenedAt) * 5.f);
+		HighlightRing->SetRenderScale(FVector2D(Pulse, Pulse));
+	}
 	// If the keys fell back to the game's view while the map is up (the game is paused and ignores them), take them back.
 	// Keys that went to some other window (the editor, during Play in the editor) are left alone.
 	if (bRestored || !FSlateApplication::IsInitialized() || HasAnyUserFocus() || HasFocusedDescendants())
@@ -415,6 +438,14 @@ void UDPTownMapWidget::Populate(APlayerController* Player)
 			AddBox(TEXT("Objective"), P, FVector2D(16.0, 16.0), FLinearColor(0.35f, 1.f, 0.45f), 8, 45.f);
 			AddLabel(TEXT("ObjectiveName"), NSLOCTEXT("DPMap", "Objective", "Objective"), P + FVector2D(0.0, 11.0), 11, FLinearColor(0.35f, 1.f, 0.45f), 9);
 		}
+	}
+	// a place a mission step points at: a pulsing ring and "Go here"
+	if (Highlight.IsSet())
+	{
+		const FVector2D P = ToMap(Highlight.GetValue());
+		HighlightRing = AddBox(TEXT("GoHereRing"), P, FVector2D(44.0, 44.0), FLinearColor(0.35f, 1.f, 0.45f, 0.45f), 12, 45.f);
+		AddBox(TEXT("GoHere"), P, FVector2D(18.0, 18.0), FLinearColor(0.35f, 1.f, 0.45f), 13, 45.f);
+		AddLabel(TEXT("GoHereName"), NSLOCTEXT("DPMap", "GoHere", "Go here"), P + FVector2D(0.0, 30.0), 16, FLinearColor(0.35f, 1.f, 0.45f), 13);
 	}
 	// Danny, with a nose showing which way he faces
 	if (const APawn* Pawn = Player->GetPawn())

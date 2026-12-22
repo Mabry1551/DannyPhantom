@@ -16,7 +16,8 @@ enum class EDPEmberPhase : uint8
 	Shielded,     // phase 1: the crowd's chanting shields her
 	Speakers,     // phase 2: still shielded while the speakers stand
 	Exposed,      // phase 3: shield down
-	Weakened      // ready for the thermos
+	Weakened,     // ready for the thermos
+	ShieldBurst   // between phase 1 and 3: her broken shield bursts out in rings (added later, so it goes last)
 };
 
 /**
@@ -140,6 +141,42 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Animation")
 	TObjectPtr<UAnimationAsset> WeakenedAnimation;
 
+	// ---- After her shield breaks -------------------------------------------------------------------------------
+	/** Rings that burst out of her when the shield breaks. Each hurts Danny a little (shield or not), drops his shield
+	 *  and turns him visible, solid and human. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Shield Burst", meta = (ClampMin = "1", ClampMax = "6"))
+	int32 BurstRings = 3;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Shield Burst")
+	float BurstRingGap = 0.6f;
+	/** How far the rings travel (cm) and how fast. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Shield Burst")
+	float BurstRadius = 3000.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Shield Burst")
+	float BurstRingSpeed = 2300.f;
+	/** Once the shield is gone her shots and waves come this much more often (0.6 = 60% of the wait). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Shield Burst")
+	float BurstSpeedUp = 0.6f;
+	/** In phase 3 a pink shield pops up every so often for a moment; shots then do nothing. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Shield Burst")
+	float PopShieldEvery = 4.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Shield Burst")
+	float PopShieldSeconds = 1.f;
+	/** In phase 3 she jumps off the stage, then runs to a new spot every so often (seconds, picked between the two). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Shield Burst")
+	float RelocateEveryMin = 8.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Shield Burst")
+	float RelocateEveryMax = 12.f;
+	/** Her spots are the points tagged EmberSpot01, EmberSpot02 ... or, with none placed, a ring this far round the stage. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Shield Burst")
+	float SpotRingRadius = 1600.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Animation")
+	TObjectPtr<UAnimationAsset> RunAnimation;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Animation")
+	TObjectPtr<UAnimationAsset> JumpAnimation;
+	/** Played once, and held, when she is beaten. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ember|Animation")
+	TObjectPtr<UAnimationAsset> CallingAnimation;
+
 	UFUNCTION(BlueprintCallable, Category = "Ember")
 	void ReceiveDPHit();
 
@@ -235,4 +272,41 @@ private:
 	int32 WavesLeft = 0;
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimationAsset> LoopAnimation;
+
+	// shield burst
+	void StartShieldBurst();
+	void FireBurstRing();
+	void TickBurst();
+	void EndShieldBurst();
+	struct FRing
+	{
+		TWeakObjectPtr<class UStaticMeshComponent> Mesh;
+		float Radius = 0.f;
+		bool bHitDanny = false;
+	};
+	TArray<FRing> Rings;
+	FVector BurstOrigin = FVector::ZeroVector;
+	int32 RingsLeft = 0;
+	FTimerHandle RingTimer;
+	FTimerHandle BurstTickTimer;
+	FTimerHandle BurstEndTimer;
+	// phase 3 off the stage
+	void PopShield();
+	void EndPopShield();
+	void LeaveStage();
+	void Relocate();
+	void TickMove();
+	void StopMoving();
+	TArray<FVector> FindSpots() const;
+	bool bPopShield = false;
+	bool bLeftStage = false;
+	bool bMoving = false;
+	float MoveAge = 0.f;
+	FVector MoveTarget = FVector::ZeroVector;
+	FVector StageSpot = FVector::ZeroVector;
+	FTimerHandle PopTimer;
+	FTimerHandle PopEndTimer;
+	FTimerHandle RelocateTimer;
+	FTimerHandle MoveTimer;
+	FTimerHandle LandTimer;
 };

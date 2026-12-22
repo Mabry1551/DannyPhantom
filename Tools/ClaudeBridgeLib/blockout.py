@@ -3,8 +3,8 @@ Every piece goes into one folder so a re-run can clear and rebuild only its own 
 import unreal
 eal = unreal.EditorAssetLibrary
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-WALK = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Walk_Fwd.Tutorial_Walk_Fwd")
-IDLE = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Idle.Tutorial_Idle")
+WALK = unreal.load_object(None, "/Game/Characters/NPCs/Animations/A_NPC_Walk.A_NPC_Walk")
+IDLE = unreal.load_object(None, "/Game/Characters/NPCs/Animations/A_NPC_Idle.A_NPC_Idle")
 CITIZENS = [c for c in (eal.load_blueprint_class("/Game/Characters/NPCs/Citizens/BP_Citizen_%d" % i) for i in range(1, 6)) if c]
 class Build:
     def __init__(self, root, fz):

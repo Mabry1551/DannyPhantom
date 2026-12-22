@@ -152,6 +152,15 @@ struct FDPObjective
 	/** Function or custom event (no inputs) called on Danny's character when the objective is done, e.g. SetPhantom after the transformation scene. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective|Player")
 	FName CallOnPlayerOnComplete;
+
+	/** If this story flag is set, the step is passed over without being done (and without its flags or rewards),
+	 *  e.g. uploading Technus when he was destroyed instead of caught. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	FName SkipIfStoryFlag;
+
+	/** When this step starts (after its dialogue), the town map opens by itself with the actor tagged this marked "Go here". */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Objective")
+	FName OpenTownMapAtTag;
 };
 
 /** One story mission: objectives in order, then rewards. Create in the editor as a Data Asset of this class. */

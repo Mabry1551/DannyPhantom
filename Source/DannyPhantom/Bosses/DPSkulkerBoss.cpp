@@ -3,6 +3,8 @@
 
 #include "Bosses/DPSkulkerArena.h"
 #include "Combat/DPCombatSubsystem.h"
+#include "Core/DPPowerLibrary.h"
+#include "Audio/SndGameSound.h"
 #include "Core/DPProgressSubsystem.h"
 #include "Reputation/DPReputationGlue.h"
 #include "Components/CapsuleComponent.h"
@@ -92,6 +94,14 @@ void ADPSkulkerBoss::BeginPlay()
 	GetCapsuleComponent()->OnComponentHit.AddDynamic(this, &ADPSkulkerBoss::HandleBodyHit);
 	Shimmer = MakeBall(this, TEXT("Shimmer"), 1.6f, FLinearColor(0.5f, 0.8f, 1.f), 0.06f);
 	Dot = MakeBall(this, TEXT("LaserDot"), 0.12f, WarnRed, 6.f);
+	SnipeDot = MakeBall(this, TEXT("SnipeDot"), 0.1f, WarnRed, 12.f);
+	SnipeDot->SetUsingAbsoluteLocation(true);
+	SnipeDot->SetUsingAbsoluteScale(true);
+	SnipeLaser = MakeBall(this, TEXT("SnipeLaser"), 1.f, WarnRed, 6.f);
+	SnipeLaser->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
+	SnipeLaser->SetUsingAbsoluteLocation(true);
+	SnipeLaser->SetUsingAbsoluteRotation(true);
+	SnipeLaser->SetUsingAbsoluteScale(true);
 	MakeJets();
 	if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
 	{
@@ -239,6 +249,9 @@ void ADPSkulkerBoss::SetPhase(EDPSkulkerPhase NewPhase)
 	SetActorHiddenInGame(!bVisible);
 	SetActorEnableCollision(bVisible);
 	SetCloaked(false);
+	HideSnipeLaser();
+	bSnipeStance = Phase == EDPSkulkerPhase::Skirmish;          // the first meeting opens with the sniper
+	SnipeFarTime = 0.f;
 	Move = 0;
 	MoveStep = 0;
 	StunTime = 0.f;
@@ -492,9 +505,31 @@ void ADPSkulkerBoss::ChooseMove()
 	const bool bSkirmish = Phase == EDPSkulkerPhase::Skirmish;
 	const bool bOver = Phase == EDPSkulkerPhase::Overclock;
 	const bool bCamo = Phase == EDPSkulkerPhase::Camouflage;
+	if (bSkirmish && bSnipeStance)
+	{
+		// from a distance: the sniper. The dot starts off to one side and has to find him.
+		Move = 6;
+		MoveStep = 0;
+		MoveTime = 0.f;
+		SnipeLock = 0.f;
+		bSaidLockSound = false;
+		if (const APawn* P = UGameplayStatics::GetPlayerPawn(this, 0))
+		{
+			AimPoint = P->GetActorLocation() + FVector(FMath::FRandRange(-350.f, 350.f), FMath::FRandRange(-350.f, 350.f), 120.f);
+		}
+		UGameSoundLibrary::PlayGameSound(this, TEXT("SkulkerSniperAim"), GetActorLocation(), true);
+		UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(this);
+		UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this);
+		if (Progress && Missions && !Progress->HasStoryFlag(TEXT("Tip_SkulkerSniper")))
+		{
+			Progress->SetStoryFlag(TEXT("Tip_SkulkerSniper"));
+			Missions->ShowTip(NSLOCTEXT("DP", "TipSkulkerSniper", "The red dot means Skulker has you in his sights. Keep moving, get behind something, or raise your shield before he fires. Get close and he has to drop the rifle."));
+		}
+		return;
+	}
 	// weights: blaster, net, snare, charge, rockets
 	int32 W[5] = { 45, 30, 15, 25, 0 };
-	if (bSkirmish) { W[2] = 0; W[3] = 0; }
+	if (bSkirmish) { W[0] = 70; W[1] = 30; W[2] = 0; W[3] = 0; }      // up close in the first meeting: mostly the 3-shot burst
 	if (bCamo) { W[0] = 30; W[1] = 20; W[2] = 10; W[3] = 20; W[4] = 30; }
 	if (bOver) { W[0] = 25; W[1] = 10; W[2] = 18; W[3] = 35; W[4] = 15; }
 	int32 Traps = 0;
@@ -562,6 +597,10 @@ void ADPSkulkerBoss::TickMove(float DeltaSeconds, ACharacter* Player)
 				bDone = true;
 			}
 		}
+	}
+	else if (Move == 6)
+	{
+		bDone = TickSnipe(DeltaSeconds, Player);
 	}
 	else if (Move == 2)
 	{
@@ -672,10 +711,28 @@ void ADPSkulkerBoss::TickFlight(float DeltaSeconds, ACharacter* Player)
 	{
 		return;       // winding up or charging: he holds his line
 	}
-	const float Speed = Phase == EDPSkulkerPhase::Overclock ? 760.f : 520.f;
-	OrbitAngle += DeltaSeconds * 0.5f;
 	const FVector PlayerLoc = Player->GetActorLocation();
-	FVector Want = PlayerLoc + FVector(FMath::Cos(OrbitAngle), FMath::Sin(OrbitAngle), 0.f) * 900.f + FVector(0.f, 0.f, 260.f);
+	if (Phase == EDPSkulkerPhase::Skirmish)
+	{
+		// the sniper stance: dropped when Danny gets close, taken up again if he gets far away for a while
+		const float Gap = FVector::Dist2D(GetActorLocation(), PlayerLoc);
+		if (bSnipeStance && Gap < SnipeRange * 0.85f)
+		{
+			bSnipeStance = false;
+			if (UDPCombatSubsystem* Combat = UDPCombatSubsystem::Get(this)) { Combat->Flash(this, WarnOrange, 0.4f); }
+			UGameSoundLibrary::PlayGameSound(this, TEXT("SkulkerHolster"), GetActorLocation(), true);
+			UE_LOG(LogDannyPhantom, Log, TEXT("Skulker drops the sniper rifle: Danny got close"));
+		}
+		else if (!bSnipeStance)
+		{
+			SnipeFarTime = Gap > SnipePerchDistance ? SnipeFarTime + DeltaSeconds : 0.f;
+			if (SnipeFarTime > 3.f) { bSnipeStance = true; SnipeFarTime = 0.f; }
+		}
+	}
+	const float Speed = bSnipeStance ? 420.f : (Phase == EDPSkulkerPhase::Overclock ? 760.f : 520.f);
+	OrbitAngle += DeltaSeconds * (bSnipeStance ? 0.12f : 0.5f);
+	const float Ring = bSnipeStance ? SnipePerchDistance : 900.f;
+	FVector Want = PlayerLoc + FVector(FMath::Cos(OrbitAngle), FMath::Sin(OrbitAngle), 0.f) * Ring + FVector(0.f, 0.f, bSnipeStance ? SnipeHeight : 260.f);
 	// he does not leave his ground
 	FVector FromHome = Want - Home;
 	FromHome.Z = 0.f;
@@ -1057,4 +1114,108 @@ void ADPSkulkerBoss::IgnoreEachOther(AActor* Shot)
 bool ADPSkulkerBoss::CanThermosCapture(const AActor* Catcher) const
 {
 	return Phase == EDPSkulkerPhase::Weakened && Capture && Capture->CanInteract(Catcher);
+}
+
+// =====================================================================================================================
+// The sniper (first meeting, from a distance): a red laser and dot that must stay on Danny for SnipeLockSeconds
+// =====================================================================================================================
+
+bool ADPSkulkerBoss::TickSnipe(float DeltaSeconds, ACharacter* Player)
+{
+	const FVector Chest = Player->GetActorLocation() + FVector(0.f, 0.f, 30.f);
+	const FVector Body = GetActorLocation() + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.3f);
+	const FVector Gun = Body + (Chest - Body).GetSafeNormal() * ClearOfBody();
+	if (MoveStep == 0)
+	{
+		if (!bSnipeStance)
+		{
+			HideSnipeLaser();
+			return true;              // Danny got close: the rifle goes away
+		}
+		SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(0.f, (Chest - Body).Rotation().Yaw, 0.f), DeltaSeconds, 8.f));
+		AimPoint = FMath::VInterpTo(AimPoint, Chest, DeltaSeconds, SnipeAimFollow);
+		FHitResult Hit;
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(SkulkerSnipe), false, this);
+		Query.AddIgnoredActor(Player);
+		const FVector Far = Gun + (AimPoint - Gun) * 1.02f;
+		const bool bBlocked = GetWorld()->LineTraceSingleByChannel(Hit, Gun, Far, ECC_Visibility, Query);
+		const bool bOn = !bBlocked && FVector::Dist(AimPoint, Chest) < 90.f;
+		if (bBlocked) { SnipeLock = FMath::Max(0.f, SnipeLock - DeltaSeconds * 2.f); }          // behind cover: he loses him
+		else if (bOn) { SnipeLock += DeltaSeconds; }
+		else { SnipeLock = FMath::Max(0.f, SnipeLock - DeltaSeconds * 0.5f); }
+		ShowSnipeLaser(Gun, bBlocked ? Hit.ImpactPoint : AimPoint, SnipeLock / FMath::Max(SnipeLockSeconds, 0.1f));
+		if (!bSaidLockSound && SnipeLock > SnipeLockSeconds * 0.7f)
+		{
+			bSaidLockSound = true;
+			UGameSoundLibrary::PlayGameSound(this, TEXT("SkulkerSniperLock"), GetActorLocation(), true);
+		}
+		if (SnipeLock >= SnipeLockSeconds)
+		{
+			FireSnipe(Player, bOn);
+			MoveStep = 1;
+			MoveTime = 0.f;
+		}
+		return MoveTime > 14.f;          // he never quite settles: try again from the top
+	}
+	// the shot's flash, then a two-second reload
+	if (MoveTime > 0.12f) { HideSnipeLaser(); }
+	return MoveTime >= 2.f;
+}
+
+void ADPSkulkerBoss::ShowSnipeLaser(const FVector& From, const FVector& To, float Charge, float Thickness)
+{
+	if (!SnipeLaser || !SnipeDot)
+	{
+		return;
+	}
+	const FVector Line = To - From;
+	const float Length = Line.Size();
+	SnipeLaser->SetVisibility(true);
+	SnipeDot->SetVisibility(true);
+	SnipeLaser->SetWorldLocation(From + Line * 0.5f);
+	SnipeLaser->SetWorldRotation(FRotationMatrix::MakeFromZ(Line.GetSafeNormal()).Rotator());       // the cylinder lies along its Z
+	SnipeLaser->SetWorldScale3D(FVector(0.018f * Thickness, 0.018f * Thickness, Length / 100.f));
+	SnipeDot->SetWorldLocation(To);
+	SnipeDot->SetWorldScale3D(FVector(0.09f + 0.08f * FMath::Clamp(Charge, 0.f, 1.f)) * Thickness);
+	const float Strength = 3.f + 30.f * FMath::Clamp(Charge, 0.f, 1.f) * (0.75f + 0.25f * FMath::Sin(GetWorld()->GetTimeSeconds() * (8.f + 22.f * Charge)));
+	for (UStaticMeshComponent* C : { SnipeLaser.Get(), SnipeDot.Get() })
+	{
+		if (UMaterialInstanceDynamic* D = Cast<UMaterialInstanceDynamic>(C->GetMaterial(0))) { D->SetScalarParameterValue(TEXT("Strength"), Strength * Thickness); }
+	}
+}
+
+void ADPSkulkerBoss::HideSnipeLaser()
+{
+	if (SnipeLaser) { SnipeLaser->SetVisibility(false); }
+	if (SnipeDot) { SnipeDot->SetVisibility(false); }
+}
+
+void ADPSkulkerBoss::FireSnipe(ACharacter* Player, bool bOnTarget)
+{
+	const FVector Chest = Player->GetActorLocation() + FVector(0.f, 0.f, 30.f);
+	const FVector Body = GetActorLocation() + FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.3f);
+	const FVector Gun = Body + (Chest - Body).GetSafeNormal() * ClearOfBody();
+	ShowSnipeLaser(Gun, bOnTarget ? Chest : AimPoint, 1.f, 4.f);           // the shot: one bright, thick flash
+	LastShotTime = GetWorld()->GetTimeSeconds();
+	UGameSoundLibrary::PlayGameSound(this, TEXT("SkulkerSniperShot"), GetActorLocation(), true);
+	if (!bOnTarget)
+	{
+		return;
+	}
+	const FBoolProperty* Blocking = FindFProperty<FBoolProperty>(Player->GetClass(), TEXT("isBlocking?"));
+	if (Blocking && Blocking->GetPropertyValue_InContainer(Player))
+	{
+		// only the shield stops it, and it costs a good part of his ghost power
+		double Power = 0.0, Unused = 0.0;
+		if (UDPPowerLibrary::CallStat(Player, TEXT("Stat Check"), TEXT("NewEnumerator3"), 0.0, Power))
+		{
+			UDPPowerLibrary::CallStat(Player, TEXT("Set Stat Value"), TEXT("NewEnumerator3"), FMath::Max(0.0, Power - SnipeShieldPowerCost), Unused);
+		}
+		UGameSoundLibrary::PlayGameSound(this, TEXT("ShieldBlock"), Player->GetActorLocation(), true);
+		if (UDPCombatSubsystem* Combat = UDPCombatSubsystem::Get(this)) { Combat->JoltCamera(0.5f); }
+		return;
+	}
+	UDPCombatSubsystem::HurtPlayerUnblockable(this, TEXT("SkulkerSniper"));       // through the dash's safe moment and intangibility
+	Player->LaunchCharacter((Chest - Body).GetSafeNormal2D() * 700.f + FVector(0.f, 0.f, 250.f), true, true);
+	if (UDPCombatSubsystem* Combat = UDPCombatSubsystem::Get(this)) { Combat->JoltCamera(1.f); }
 }

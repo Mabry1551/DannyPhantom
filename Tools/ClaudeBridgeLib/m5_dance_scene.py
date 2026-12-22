@@ -41,8 +41,8 @@ def spawn(cls, label, loc, yaw=0.0):
     a = acts.get(label) or eas.spawn_actor_from_class(cls, unreal.Vector(*loc), unreal.Rotator(0, 0, yaw))
     a.set_actor_label(label); a.set_actor_location(unreal.Vector(*loc), False, False); a.set_actor_rotation(unreal.Rotator(0, 0, yaw), False); a.set_folder_path(F); acts[label] = a; return a
 TPP = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/TutorialTPP.TutorialTPP")
-IDLE = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Idle.Tutorial_Idle")
-WALK = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Walk_Fwd.Tutorial_Walk_Fwd")
+IDLE = unreal.load_object(None, "/Game/Characters/NPCs/Animations/A_NPC_Idle.A_NPC_Idle")
+WALK = unreal.load_object(None, "/Game/Characters/NPCs/Animations/A_NPC_Walk.A_NPC_Walk")
 def student(label, loc, yaw, mat, size):
     a = spawn(unreal.DPStoryNPC, label, loc, yaw); mi = eal.load_asset("/Game/Characters/NPCs/Materials/" + mat)
     c = a.get_editor_property("mesh"); c.set_skeletal_mesh_asset(TPP); c.set_editor_property("relative_rotation", unreal.Rotator(0, 0, -90)); c.set_editor_property("relative_scale3d", unreal.Vector(size, size, size))

@@ -13,6 +13,7 @@
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "World/DPAmbienceArea.h"
+#include "World/DPEpisodeSystems.h"
 
 void UDPAmbienceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -112,7 +113,12 @@ void UDPAmbienceSubsystem::Update()
 			bMuteMusic = It->bMuteMusic;
 		}
 	}
-	SetChannel(AmbienceChannel, AmbienceNow, Find(TEXT("Ambience"), AmbienceName), AmbienceVolume, 1.5f);
+	USoundBase* Loop = nullptr;
+	if (const UDPNightSubsystem* Night = World->GetSubsystem<UDPNightSubsystem>(); Night && Night->IsNight())
+	{
+		Loop = Find(TEXT("Ambience"), AmbienceName + TEXT("_Night"));      // a night version, when there is one
+	}
+	SetChannel(AmbienceChannel, AmbienceNow, Loop ? Loop : Find(TEXT("Ambience"), AmbienceName), AmbienceVolume, 1.5f);
 
 	// ---- music: boss, fight or explore
 	bool bBoss = false;
@@ -121,15 +127,27 @@ void UDPAmbienceSubsystem::Update()
 		const EDPEmberPhase Phase = It->GetPhase();
 		bBoss = Phase == EDPEmberPhase::Shielded || Phase == EDPEmberPhase::Speakers || Phase == EDPEmberPhase::Exposed;
 	}
+	bBoss = bBoss || (Missions && Missions->IsBossBarShown());              // any boss with its bar up
 	bool bFight = false;
+	bool bNear = false;
 	static const FName EnemyTag(TEXT("Enemy"));
 	for (TActorIterator<APawn> It(World); It && !bFight; ++It)
 	{
-		bFight = It->ActorHasTag(EnemyTag) && !It->IsHidden() && FVector::DistSquared(It->GetActorLocation(), Player->GetActorLocation()) < FMath::Square(FightDistance);
+		if (!It->ActorHasTag(EnemyTag) || It->IsHidden()) { continue; }
+		const float D2 = FVector::DistSquared(It->GetActorLocation(), Player->GetActorLocation());
+		bFight = D2 < FMath::Square(FightDistance);
+		bNear = bNear || D2 < FMath::Square(FightDistance * 2.5f);
 	}
 	FightHold = bFight ? 4.f : FMath::Max(0.f, FightHold - 0.5f);          // keep the fight theme a few seconds after the last ghost
-	FString MusicName = bBoss ? TEXT("Mus_Boss") : (FightHold > 0.f ? TEXT("Mus_Fight") : TEXT("Mus_Explore"));
-	USoundBase* Music = (bMuteMusic || (Missions && Missions->IsCutscenePlaying())) ? nullptr : Find(TEXT("Music"), MusicName);
+	TensionHold = bNear ? 3.f : FMath::Max(0.f, TensionHold - 0.5f);
+	const bool bScene = Missions && Missions->IsCutscenePlaying();
+	FString MusicName = bScene ? TEXT("Mus_CutsceneWarm") : bBoss ? TEXT("Mus_Boss") : (FightHold > 0.f ? TEXT("Mus_Fight") : TensionHold > 0.f ? TEXT("Mus_Tension") : TEXT("Mus_Explore"));
+	USoundBase* Music = bMuteMusic ? nullptr : Find(TEXT("Music"), MusicName);
+	if (bScene && Music)
+	{
+		SetChannel(MusicChannel, MusicNow, Music, MusicVolume * 0.45f, 2.f);   // quietly under the scene's lines
+		return;
+	}
 	if (!Music && bBoss && !bMuteMusic) { Music = Find(TEXT("Music"), TEXT("Mus_Fight")); }
 	SetChannel(MusicChannel, MusicNow, Music, MusicVolume, 2.f);
 }

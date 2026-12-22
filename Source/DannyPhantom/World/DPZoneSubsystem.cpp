@@ -390,7 +390,7 @@ void UDPZoneSubsystem::TickRoaming(APawn* Player)
 		{
 			continue;
 		}
-		const bool bHaunted = GetZoneLook(A->Zone) == EDPZoneLook::Haunted && CVarDPZoneGhosts.GetValueOnGameThread() != 0;
+		const bool bHaunted = GetZoneLook(A->Zone) == EDPZoneLook::Haunted && CVarDPZoneGhosts.GetValueOnGameThread() != 0 && UDPProgressSubsystem::IsTutorialOver(this);
 		for (int32 i = A->Roamers.Num() - 1; i >= 0; --i)
 		{
 			APawn* G = A->Roamers[i].Get();

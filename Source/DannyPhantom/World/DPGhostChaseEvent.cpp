@@ -1,4 +1,5 @@
 #include "World/DPGhostChaseEvent.h"
+#include "Core/DPProgressSubsystem.h"
 
 #include "Animation/AnimationAsset.h"
 #include "Components/SceneComponent.h"
@@ -67,6 +68,10 @@ bool ADPGhostChaseEvent::Allowed() const
 
 void ADPGhostChaseEvent::Start()
 {
+	if (!UDPProgressSubsystem::IsTutorialOver(this))
+	{
+		return;      // no ghosts in town during the tutorial
+	}
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	Angle = FMath::FRandRange(0.f, 2.f * PI);

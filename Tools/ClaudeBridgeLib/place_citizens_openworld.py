@@ -78,8 +78,8 @@ def offset(pts, off):
     return out
 
 mesh = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/TutorialTPP.TutorialTPP")
-walk = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Walk_Fwd.Tutorial_Walk_Fwd")
-idle = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Idle.Tutorial_Idle")
+walk = unreal.load_object(None, "/Game/Characters/NPCs/Animations/A_NPC_Walk.A_NPC_Walk")
+idle = unreal.load_object(None, "/Game/Characters/NPCs/Animations/A_NPC_Idle.A_NPC_Idle")
 print("stand-in:", mesh, walk, idle)
 made, people = 0, 0
 for r, (center, hw) in enumerate(runs):

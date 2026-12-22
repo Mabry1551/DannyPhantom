@@ -3,8 +3,14 @@
 # Delete a line (or put # in front of it) and the setting goes back to normal.
 
 # How long a trigger must be held before its power wheel opens, in seconds.
-# It was 0.25. One second longer stops it opening by accident.
-DP.WheelHoldSeconds = 1.25
+# It was 0.25, then 1.25. Now 0.75 so the wheel comes up sooner (0.8 if quick taps start opening it).
+DP.WheelHoldSeconds = 0.75
+
+# The dash (B on the controller, Left Alt on the keyboard). Each Dash Booster bought at the lab computer adds a level.
+# DP.DashLevel = 3             test any level without buying it (1, 2 or 3; 0 = what was bought)
+# DP.DashLevel2Scale = 1.2     how much faster he launches at level 2 (1.2 goes about 1.4 times as far)
+# DP.DashLevel3Scale = 1.4     how much faster at level 3 (about twice as far)
+# DP.DashLevel3Cooldown = 0.7  seconds between dashes at level 3 (0.9 before that)
 
 # More examples. Take the # away to switch one on.
 # DP.TrafficCars = 12          how many cars drive around at once

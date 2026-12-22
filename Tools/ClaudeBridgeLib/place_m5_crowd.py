@@ -9,8 +9,8 @@ w = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
 acts = {a.get_actor_label(): a for a in eas.get_all_level_actors()}
 if w.get_name() == "Casper_High":
     import school_common as S; importlib.reload(S)
-    walk = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Walk_Fwd.Tutorial_Walk_Fwd")
-    idle = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Idle.Tutorial_Idle")
+    walk = unreal.load_object(None, "/Game/Characters/NPCs/Animations/A_NPC_Walk.A_NPC_Walk")
+    idle = unreal.load_object(None, "/Game/Characters/NPCs/Animations/A_NPC_Idle.A_NPC_Idle")
     n = 0
     for a in eas.get_all_level_actors():
         if isinstance(a, unreal.DPCitizenPath) and str(a.get_folder_path()) == "School/Students":

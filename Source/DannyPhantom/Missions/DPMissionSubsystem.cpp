@@ -30,6 +30,7 @@
 #include "GameFramework/Pawn.h"
 #include "TimerManager.h"
 #include "UI/DPMissionHudWidget.h"
+#include "UI/DPTownMapWidget.h"
 #include "UObject/UObjectGlobals.h"
 #include "Misc/OutputDeviceNull.h"
 #include "UObject/UnrealType.h"
@@ -329,6 +330,16 @@ void UDPMissionSubsystem::BeginObjective(int32 Index)
 		FinishMission();
 		return;
 	}
+	{
+		const FDPObjective& Maybe = ActiveMission->Objectives[Index];
+		const UDPProgressSubsystem* Flags = GetGameInstance()->GetSubsystem<UDPProgressSubsystem>();
+		if (!Maybe.SkipIfStoryFlag.IsNone() && Flags && Flags->HasStoryFlag(Maybe.SkipIfStoryFlag))
+		{
+			UE_LOG(LogDannyPhantom, Log, TEXT("Objective %d passed over (%s is set)"), Index, *Maybe.SkipIfStoryFlag.ToString());
+			BeginObjective(Index + 1);
+			return;
+		}
+	}
 	ObjectiveIndex = Index;
 	ObjectiveProgress = 0;
 	bObjectiveDone = false;
@@ -384,6 +395,11 @@ void UDPMissionSubsystem::BeginObjective(int32 Index)
 		break;
 	default:
 		break;
+	}
+	if (!Objective.OpenTownMapAtTag.IsNone() && !bResuming)
+	{
+		TownMapTries = 0;      // opens once the step's lines are over (see TryOpenTownMap)
+		GetGameInstance()->GetTimerManager().SetTimer(TownMapTimer, FTimerDelegate::CreateUObject(this, &UDPMissionSubsystem::TryOpenTownMap), 0.5f, true, 1.0f);
 	}
 	if (!Objective.CompleteWhenPlayerIs.IsNone())
 	{
@@ -706,6 +722,7 @@ void UDPMissionSubsystem::ArriveAndContinue()
 
 void UDPMissionSubsystem::SetBossBar(const FText& Name, float Fraction, int32 PipsLit, int32 PipsTotal)
 {
+	bBossBarShown = !Name.IsEmpty();
 	if (UDPMissionHudWidget* Widget = EnsureHud()) { Widget->SetBossBar(Name, Fraction, PipsLit, PipsTotal); }
 }
 
@@ -1463,4 +1480,31 @@ namespace DPMissionCheats
 				World->GetGameInstance()->GetSubsystem<UDPDialogueSubsystem>()->PlayDialogue(FName(*Args[0]));
 			}
 		}));
+}
+
+void UDPMissionSubsystem::TryOpenTownMap()
+{
+	FDPObjective Objective;
+	APlayerController* PC = GetWorld() ? UGameplayStatics::GetPlayerController(GetWorld(), 0) : nullptr;
+	UDPDialogueSubsystem* Dialogue = GetGameInstance()->GetSubsystem<UDPDialogueSubsystem>();
+	if (!GetCurrentObjective(Objective) || Objective.OpenTownMapAtTag.IsNone() || ++TownMapTries > 60 || !PC)
+	{
+		GetGameInstance()->GetTimerManager().ClearTimer(TownMapTimer);
+		return;
+	}
+	if (IsCutscenePlaying() || (Dialogue && Dialogue->IsPlaying()) || UGameplayStatics::IsGamePaused(PC))
+	{
+		return;      // wait for the lines to finish
+	}
+	GetGameInstance()->GetTimerManager().ClearTimer(TownMapTimer);
+	TArray<AActor*> Found;
+	UGameplayStatics::GetAllActorsWithTag(GetWorld(), Objective.OpenTownMapAtTag, Found);
+	if (Found.Num() > 0)
+	{
+		UDPTownMapWidget::OpenWithTarget(PC, Found[0]->GetActorLocation());
+	}
+	else
+	{
+		UE_LOG(LogDannyPhantom, Log, TEXT("Town map pop-up: nothing tagged %s in this map"), *Objective.OpenTownMapAtTag.ToString());
+	}
 }

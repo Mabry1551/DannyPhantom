@@ -226,6 +226,20 @@ void ADPBusStop::HandleInteracted(AActor* Interactor)
 			}
 		}
 	}
+	{
+		// the tutorial: no rides anywhere but home (or where the mission itself goes)
+		FName Level = LevelName;
+		if (const AActor* Zone = ExitZone.Get())
+		{
+			if (const FNameProperty* NameProp = FindFProperty<FNameProperty>(Zone->GetClass(), TEXT("LevelName"))) { if (!NameProp->GetPropertyValue_InContainer(Zone).IsNone()) { Level = NameProp->GetPropertyValue_InContainer(Zone); } }
+			else if (const FStrProperty* StrProp = FindFProperty<FStrProperty>(Zone->GetClass(), TEXT("LevelName"))) { if (!StrProp->GetPropertyValue_InContainer(Zone).IsEmpty()) { Level = FName(*StrProp->GetPropertyValue_InContainer(Zone)); } }
+		}
+		if (!UDPProgressSubsystem::TutorialAllowsMap(this, Level))
+		{
+			if (UGameInstance* GI = GetGameInstance()) { GI->GetSubsystem<UDPDialogueSubsystem>()->PlayDialogue(TEXT("Tutorial_Locked")); }
+			return;
+		}
+	}
 	CallBus(Interactor);
 }
 

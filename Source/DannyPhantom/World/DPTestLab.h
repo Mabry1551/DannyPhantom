@@ -30,6 +30,9 @@ public:
 
 	static void RunFight(UWorld* World, const FString& Name, int32 Step);
 
+	/** DP.TestDamageRow: one of each ordinary enemy in a row at the point tagged TestLab_DamageRow, hits shown and logged. */
+	static void DamageRow(UWorld* World, bool bClear);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

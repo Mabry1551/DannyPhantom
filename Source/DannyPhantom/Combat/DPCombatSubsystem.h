@@ -37,6 +37,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Combat")
 	void Dodge();
 
+	/** The dash's level, 1 to 3: 1 plus every Dash Booster bought (effect "DashLevel"), or DP.DashLevel when set. */
+	static int32 GetDashLevel(const UObject* WorldContextObject);
+
 	/** While locked on: move the lock to the next enemy to the right (wraps round). */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Combat")
 	void SwitchTarget(bool bToTheRight = true);
@@ -111,6 +114,28 @@ public:
 	/** Floating number over a target (only when DP.ShowDamage is 1). */
 	void ShowDamageNumber(const AActor* Target, float Amount, const FString& Label, bool bOnPlayer);
 
+	/** A hit that does nothing on purpose (a boss's shield or protection): a short grey flash and a dull sound. */
+	void ShowImmune(AActor* Target);
+
+	/** The Ghostly Wail: hurts every enemy within its reach around Danny (it used to hit only Danny himself). */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Combat", meta = (DefaultToSelf = "Danny"))
+	static void GhostlyWail(AActor* Danny);
+
+	/** True for the story bosses (they keep their own fights: the Ice Beam only slows them). */
+	static bool IsBossActor(const AActor* Actor);
+
+	/** Danny takes this attack even through his shield and his safe moment (Ember's shield burst). */
+	static bool HurtPlayerUnblockable(const UObject* WorldContextObject, FName AttackName);
+
+	/** Shield down, visible, solid and human again (what Ember's shield burst does to him). */
+	static void StripPlayerPowers(const UObject* WorldContextObject);
+
+	/** World time of Danny's last dash (robot spiders let go when he dashes). */
+	static float LastDashTime;
+
+	/** True while the Ice Beam has this enemy frozen solid in a block of ice. */
+	static bool IsFrozen(const AActor* Actor);
+
 private:
 	struct FTracked
 	{
@@ -132,6 +157,26 @@ private:
 		float Time = 0.f;
 	};
 
+	/**
+	 * The Ice Beam's freeze. Held on an enemy it fills a meter; full, the enemy is frozen solid in a block of ice for a
+	 * few seconds (cannot move or attack). A punch, finger blast or Ecto Ball on a frozen enemy shatters the ice for
+	 * double damage. Bosses are only slowed. A higher Ice Beam level freezes sooner and for longer.
+	 */
+	struct FIce
+	{
+		float Meter = 0.f;
+		float LastHit = -10.f;
+		float FrozenLeft = 0.f;
+		float SlowLeft = 0.f;
+		TWeakObjectPtr<class UStaticMeshComponent> Block;
+		TWeakObjectPtr<UMaterialInstanceDynamic> BlockMat;
+	};
+	TMap<TWeakObjectPtr<AActor>, FIce> Ice;
+	void AddIce(AActor* Target);
+	void TickIce(float DeltaTime);
+	void FreezeSolid(AActor* Target, FIce& S);
+	void EndIce(AActor* Target, FIce& S, bool bShatter);
+
 	void EnemyHit(APawn* Enemy, APawn* Player, double Lost, FTracked& Track, double& Health);
 	void TickTargeting(APawn* Player);
 	void TickLunge(APawn* Player);
@@ -139,6 +184,11 @@ private:
 
 	TMap<TWeakObjectPtr<APawn>, FTracked> Enemies;
 	TArray<FFlash> Flashes;
+
+	/** Beam ticks add up here before counting as one hit on enemies that count hits (Ember, loudspeakers, targets). */
+	TMap<TWeakObjectPtr<AActor>, float> HitCredit;
+	/** When each target last showed "no effect", so a held beam does not flash every tick. */
+	TMap<TWeakObjectPtr<AActor>, float> ImmuneShownAt;
 	TArray<FFreeze> Freezes;
 	TWeakObjectPtr<USpringArmComponent> Arm;
 	FVector ArmBase = FVector::ZeroVector;
@@ -146,6 +196,16 @@ private:
 	float JoltStrength = 0.f;
 	double PlayerHealth = -1.0;
 	float DodgeCooldown = 0.f;
+
+	/**
+	 * Danny's beams find their target with a trace that a character's capsule ignores, so only enemies whose model has
+	 * a collision shape (a physics asset) could be hit: Skulker, Ember, Technus, Plasmius and the rest were missed.
+	 * Every half second this makes the capsule of each shown enemy stop the trace, and lets it pass again when the
+	 * enemy is hidden or no longer an enemy.
+	 */
+	void TickEnemyTraceBlock(float DeltaTime);
+	float EnemyBlockClock = 0.f;
+	TSet<TWeakObjectPtr<class UCapsuleComponent>> EnemyBlockers;
 	bool bWasAttacking = false;
 	bool bWasLocked = false;
 	bool bWasFightMode = false;
@@ -182,7 +242,7 @@ private:
 	void TickMelee(APawn* Player);
 	void StartPunch(APawn* Player, int32 Step, float HitDelay);
 	void LandPunch(APawn* Player);
-	bool HurtPlayer(APawn* Player, const FDPAttackRow& Row, FName Name);
+	bool HurtPlayer(APawn* Player, const FDPAttackRow& Row, FName Name, bool bUnblockable = false);
 	static bool CallOldDamageEvent(AActor* Target, int32 Size);
 	TWeakObjectPtr<class UAnimMontage> LastPunchMontage;
 	float LastPunchPosition = 0.f;

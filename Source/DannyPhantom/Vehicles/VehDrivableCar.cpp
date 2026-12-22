@@ -765,7 +765,7 @@ void AVehDrivableCar::Tick(float DeltaSeconds)
 		if (ACharacter* Who = Driver.Get()) { Query.AddIgnoredActor(Who); }
 		const FVector From = Loc + Way * 235.f;
 		if (GetWorld()->SweepSingleByObjectType(Hit, From, From + Way * Reach, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(100.f), Query)
-			&& Hit.GetActor() && !Hit.GetActor()->IsA<AVehDrivableCar>())
+			&& Hit.GetActor() && !Hit.GetActor()->IsA<AVehDrivableCar>() && !RamThrough(Hit.GetActor()))
 		{
 			const float Room = FMath::Max(Hit.Distance - 70.f, 0.f);
 			const float Safe = FMath::Sqrt(2.f * 4200.f * Room);
@@ -814,6 +814,7 @@ void AVehDrivableCar::Tick(float DeltaSeconds)
 				Speed = bPerson ? 0.f : FVector::DotProduct(Velocity, Fwd) * 0.6f;
 				if (bPerson) { Velocity = FVector::ZeroVector; }
 				AddActorWorldOffset(Wall * 2.f, false, nullptr, ETeleportType::TeleportPhysics);
+				if (bDriven) { OnBumped(Hit.GetActor(), -Into); }
 				if (bDriven && Into < -400.f)
 				{
 					if (UDPCombatSubsystem* Combat = UDPCombatSubsystem::Get(this)) { Combat->JoltCamera(FMath::Clamp(-Into / 1400.f, 0.3f, 1.f)); }

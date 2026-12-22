@@ -5,8 +5,8 @@ sys.path.insert(0, unreal.Paths.project_saved_dir() + "ClaudeBridge/lib")
 N = importlib.reload(sys.modules["make_npcs"]) if "make_npcs" in sys.modules else importlib.import_module("make_npcs")
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 w = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
-walk = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Walk_Fwd.Tutorial_Walk_Fwd")
-idle = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Idle.Tutorial_Idle")
+walk = unreal.load_object(None, "/Game/Characters/NPCs/Animations/A_NPC_Walk.A_NPC_Walk")
+idle = unreal.load_object(None, "/Game/Characters/NPCs/Animations/A_NPC_Idle.A_NPC_Idle")
 if w.get_name() == "OpenWorldMap":
     WP = unreal.WorldPartitionBlueprintLibrary
     WP.load_actors([d.guid for d in WP.get_actor_descs() if d.native_class and d.native_class.get_name() == "DPCitizenPath"])

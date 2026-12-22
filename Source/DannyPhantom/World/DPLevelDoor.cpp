@@ -42,7 +42,7 @@ void ADPLevelDoor::BeginPlay()
 {
 	Super::BeginPlay();
 	Interactable->OnInteracted.AddDynamic(this, &ADPLevelDoor::HandleInteracted);
-	if (!RequiredStoryFlag.IsNone() || !OwnerHost.IsNone())
+	if (!RequiredStoryFlag.IsNone() || !OwnerHost.IsNone() || !UDPProgressSubsystem::IsTutorialOver(this))
 	{
 		OpenPrompt = Interactable->PromptText;
 		RefreshPrompt();
@@ -57,6 +57,10 @@ void ADPLevelDoor::BeginPlay()
 
 bool ADPLevelDoor::IsLocked() const
 {
+	if (!UDPProgressSubsystem::TutorialAllowsMap(this, LevelName))
+	{
+		return true;      // the tutorial: only home for now
+	}
 	if (!OwnerHost.IsNone() && UDPOvershadowSubsystem::GetHostOwner(this) != OwnerHost)
 	{
 		const UDPProgressSubsystem* Keys = UDPProgressSubsystem::Get(this);
@@ -88,7 +92,8 @@ void ADPLevelDoor::HandleInteracted(AActor* Interactor)
 	{
 		if (UGameInstance* GI = GetGameInstance())
 		{
-			if (!LockedDialogue.IsNone()) { GI->GetSubsystem<UDPDialogueSubsystem>()->PlayDialogue(LockedDialogue); }
+			const FName Say = !UDPProgressSubsystem::TutorialAllowsMap(this, LevelName) ? FName(TEXT("Tutorial_Locked")) : LockedDialogue;
+			if (!Say.IsNone()) { GI->GetSubsystem<UDPDialogueSubsystem>()->PlayDialogue(Say); }
 		}
 		return;
 	}

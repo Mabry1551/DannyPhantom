@@ -549,3 +549,92 @@ build or editor job, check that Play is not running and nothing is unsaved. Repo
 
 A second list about a "DC mission" (airship ammo drops, weapon Blueprints, speedsters, tank drop-off, time slow,
 grenadier) was sent and then cancelled. It reads like a different game, so nothing here covers it.
+
+## Progress log
+
+**Stage A, 17 Dec (build b928).**
+- Item 5 done: wheels open after 0.75 s (`GameEdits/Settings.txt` and the default in `DPPowerWheel.cpp`).
+- Item 6 base done, with one change from the plan: no upgrade stations are placed in any map, so nothing could
+  upgrade an `EDPPower::Dash`. The dash is upgraded through the money shop at the lab computer instead (the menu
+  players actually use): item `WB_DashBooster` in `DA_Shop_Workbench`, 140, buyable twice, effect `DashLevel`.
+  `UDPCombatSubsystem::GetDashLevel` = 1 + bought (or `DP.DashLevel` to force it). Launch speed ×1.2 / ×1.4 (distance
+  grows with the square of speed, so about ×1.4 / ×2 the distance), level 3 cooldown 0.7 s, safe window and flash
+  stretch with the level. All tunable in Settings.txt. The dodge input has no on-screen name, so nothing to rename.
+  Not done yet: the trail effect and new sound (moved to Stage E with item 10).
+- Item 7 diagnosis done: the beams trace on the Visibility channel. Character capsules ignore it, so only models with
+  a physics asset could be hit, and only the generic ghost has one (Skulker, Ember, Technus, Plasmius and the others
+  have none). Fix: `UDPCombatSubsystem::TickEnemyTraceBlock` makes the capsule of every shown character tagged
+  `Enemy` or `Boss` block Visibility, and undoes it when hidden, cloaked or untagged. Debug: `DP.LogHits 1` writes
+  every hit with how it was dealt (or "NOTHING TAKES IT"). The full attack-by-enemy table is Stage B.
+- TestLab: tool buttons (dash level 1/2/3/as bought, show hits on/off), script `lib/dec17_testlab_tools.py`.
+- Earlier the same night (b926/b927, before this plan): God Mode sets `GhostPowersEngaged`; the Ecto Beam deals damage
+  every tick (one wire added in `BP_MainCharacter`, backup `/Game/_Backups/Beam`); the beam pose is held while a beam
+  fires; Ember's shield visuals are all cleared when it breaks.
+
+**Stage B, 17 Dec (builds b929 to b931).**
+- Item 7: new interface `IDPHittable` (`Combat/DPHittable.h`) for code enemies; `DealAttack` now handles targets tagged
+  `Immune` (grey flash and "NoEffect" sound), beams build up credit on one-hit enemies before a hit counts, and the
+  Ghostly Wail goes through `UDPCombatSubsystem::GhostlyWail` (it used to hit Danny himself; swapped in
+  `BP_MainCharacter`, backup `/Game/_Backups/Wail`). New balance rows: EmberShieldBurst, WailBoss, SkulkerSniper,
+  TechnusBolt, TechnusShock, SpiderBite, SpiderLeap, CarRam (20 → 28 rows). TestLab: "Damage check" buttons spawn
+  one of each enemy (`DP.TestDamageRow`).
+- Item 9: Ice Beam fills an ice meter (1.5 / 1.1 / 0.8 s by level), then the enemy is frozen in `SM_IceBlock` for
+  4 / 5 / 6 s; a punch, ecto orb or finger blast shatters it for double damage (`NS_IceShatter`). Bosses only slow.
+- Item 1 (Ember): when her shield breaks she sets off three rings (`SM_EmberBurstRing`, `NS_EmberShieldBurst`) that
+  can't be blocked and knock every power off Danny; then she runs between spots, pops a short shield, and plays
+  Calling when weakened.
+
+**Stage C, 17 Dec (builds b932 to b934).**
+- Item 8 (Skulker): street skirmish starts in a sniper stance: red laser and dot, 3 s lock that breaks behind cover,
+  only a raised shield stops the shot (costs 25 power). Close in and he drops the rifle and fights as before.
+- Item 4b (Technus): new `ADPTechnusBoss` and `ADPRobotSpider` (code-built bodies: monitor, tower, keyboard). Spiders
+  crawl, crouch, leap one at a time, latch on (bites, slow, "SHAKE THEM OFF"); dash, intangibility or a punch throws
+  them off. After 10 spiders he fights: green bolts and a floor shock ring you jump over; only the Ecto Beam really
+  hurts. Worn down: thermos him. Beam him past zero: destroyed, flag `TechnusDestroyed`, the upload step is skipped
+  (`SkipIfStoryFlag`), the lab computer and shops say they will never open. Mission M11 steps are now `M11_Technus`
+  and `M11_TechnusCapture` (backup `/Game/_Backups/Technus`). Casper High: the stand-in wave is retired (renamed,
+  folder `Missions/M11/Retired`, tag `Retired_M11_Boss`), the three computers are tagged `TechnusSpawn`, six
+  `TechnusSpot` points. TestLab Technus bay rebuilt. Technus's lines are text only for now.
+
+**Stage D, 17 Dec (builds b935, b936).**
+- Item 2 (tutorial): the attack button as human with any power picked now throws the basic punch (10 wires added in
+  `BP_MainCharacter`, backup `/Game/_Backups/Tutorial`); human punches use the soft `FentonPunch` row. Flag
+  `TutorialOver` is set by M2's last step (old saves: M2 complete counts). Until then: no roaming ghosts, spawn areas
+  or ghost chases; level doors and bus stops refuse every map but Fenton Works and the maps the active mission goes
+  to, with Danny's line `Tutorial_Locked`. The town map has no travel of its own, so it needed no lock.
+- Item 4a (rift): `ADPRift` (tear mesh `SM_RiftTear` with the boiling `M_Rift`, layered `NS_Rift`, `NS_RiftClose`),
+  mission `DA_M10b_TheRift` between M10 and M11 (M10 backup `/Game/_Backups/Rift`), new objective field
+  `OpenTownMapAtTag` (the town map opens by itself with a pulsing "Go here"), the Subdivision no longer gives the
+  Ecto Beam. Placed behind Sam's house in OpenWorldMap (always loaded, tag `M10b_RiftSpot`); TestLab button "Rift".
+- Item 3: list script written (`lib/dec17_teleports_list.py`); swap not done yet (see the morning report).
+
+**Effects, 17 Dec (owner's note: layered Niagara, as rich as the Ghost Zone).** New kit `lib/fxkit.py`: nine HLSL
+particle materials in `/Game/FX/Kit` (glow, flash, shock ring, spark streak, smoke, shard, debris, electric arc, beam)
+and `layered()`, which builds one system from several emitter templates. Rebuilt on it: rift, rift closing, Technus
+blink / burst / smoke, spider break (with mesh debris), ice shatter (with real ice chunks), Ember shield burst, the
+vehicle jets and the dash trail (`lib/dec17_fx_rebuild.py`).
+
+**Stage E, 17 Dec (in progress).**
+- Sound (item 10): 62 sound effects, 9 ambience loops, 7 music pieces (fight, boss, explore, tension, cutscene,
+  victory, defeat) and 8 voice lines generated on ElevenLabs flow `sVfpeTzg8xwDpxNCMeyk`, about 3,600 credits of the
+  8,000. Code plays them by name: punch swing and hit, player hurt, ghost hurt, beam and ecto hits, dash; the music
+  system gained tension, cutscene and night loops and treats any boss bar as boss music.
+- Item 11 (armour): `UDPArmourComponent` + `ADPSuitStation`, console `DP.Suit 1/0`. Animations are chosen in code
+  (no animation Blueprint yet). Idle import script `lib/dec17_mech_idles.py`.
+- Item 12 (vehicle): `ADPFentonAssaultVehicle` (model as body, heavy tuning, horn, ram, boost with jets, shield
+  bubble); controls, Blueprint child and parking spot by `lib/dec17_vehicle_suit.py`.
+
+**Finished, 17–18 Dec evening (builds b939, b942; the editor had frozen on an effect delete at 6 AM).**
+- Layered effects built (11 systems). The six rebuilt boss/ice/Ember effects now live in `/Game/FX/Layered` (the code
+  points there); the old single-layer ones are left in their old folders, unused, to be deleted later (deleting a
+  loaded effect froze the editor once).
+- Audio downloaded, converted and imported: 62 `SFX_*` in `/Game/Audio/SFX/Game`, 9 `Amb_*` and 7 `Mus_*`/`Sting_*`
+  (looping set), 8 voice clips in `/Game/Audio/Dialogue/Voice`. ElevenLabs spend about 3,600 credits.
+- Armour idles imported (`A_PhantomMech_Idle_5/_8/_10`); driving extras mapped (H, Left Shift, Q; pad: left stick
+  click, X, left bumper); `SuitPunch` row; `BP_FentonAssaultVehicle`; the vehicle parked beside the family car;
+  the model is scaled ×2 (it came in about 1.9 m long).
+- Item 3: seven `Door (was BP_TeleportZone…)` doors in Casper High, Nasty Burger, Sam's house, Vlad's mansion and the
+  open world, each replacing its zone; zones moved to `Retired/TeleportZones`, not deleted. The Ghost Zone zone is
+  kept. Old dialogue: still in 2 placed actors and these Blueprints: BP_FriendParentClass, BP_MaddieFriendParentClass_Child,
+  BP_JackFriendParentClass_Child, BP_SamAI, BP_Sam, BP_Jack, BP_Maddie, BP_EvilDanny (AC_Dialogue) and BP_MainCharacter
+  (AC_CutsceneDialogue). Not removed yet: it needs a play test first.

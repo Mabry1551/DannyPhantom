@@ -775,3 +775,21 @@ bool UDPBlueprintGraphTools::ConnectPins(UBlueprint* Blueprint, const FString& G
 	}
 	return true;
 }
+
+bool UDPBlueprintGraphTools::DisconnectPins(UBlueprint* Blueprint, const FString& GraphName, const FString& FromNode, FName FromPin, const FString& ToNode, FName ToPin)
+{
+	UEdGraph* Graph = FindGraphByName(Blueprint, GraphName);
+	UEdGraphNode* A = Graph ? FindNodeByName(Graph, FromNode) : nullptr;
+	UEdGraphNode* B = Graph ? FindNodeByName(Graph, ToNode) : nullptr;
+	UEdGraphPin* Out = A ? A->FindPin(FromPin, EGPD_Output) : nullptr;
+	UEdGraphPin* In = B ? B->FindPin(ToPin, EGPD_Input) : nullptr;
+	if (!Out || !In || !Out->LinkedTo.Contains(In))
+	{
+		return false;
+	}
+	A->Modify();
+	B->Modify();
+	Out->BreakLinkTo(In);
+	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+	return true;
+}

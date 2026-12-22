@@ -227,8 +227,8 @@ if name == "OpenWorldMap":
     for a in eas.get_all_level_actors():
         if a.get_actor_label().startswith("Park Lamp") and "DP_NightLamp" in [str(t) for t in a.tags]: a.modify(); a.tags = [t for t in a.tags if str(t) != "DP_NightLamp"]
     # ---------------- people near the yard who run when he shows up
-    WALK = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Walk_Fwd.Tutorial_Walk_Fwd")
-    IDLE = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Idle.Tutorial_Idle")
+    WALK = unreal.load_object(None, "/Game/Characters/NPCs/Animations/A_NPC_Walk.A_NPC_Walk")
+    IDLE = unreal.load_object(None, "/Game/Characters/NPCs/Animations/A_NPC_Idle.A_NPC_Idle")
     CIT = [c for c in (eal.load_blueprint_class("/Game/Characters/NPCs/Citizens/BP_Citizen_%d" % i) for i in range(1, 6)) if c]
     ex = L(HA + GAP + RW + 400, 9000); exit_pt = eas.spawn_actor_from_class(unreal.TargetPoint, unreal.Vector(ex[0], ex[1], gz(*ex) + 100), unreal.Rotator(0, 0, 0))
     exit_pt.set_actor_label("M10 Yard Exit"); exit_pt.tags = ["M10_YardExit"]; exit_pt.set_folder_path(SET)

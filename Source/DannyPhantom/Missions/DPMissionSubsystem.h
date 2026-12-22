@@ -157,6 +157,9 @@ public:
 	/** Boss bar at the top of the screen: name, health 0..1 and phase pips. An empty name hides it. */
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Missions")
 	void SetBossBar(const FText& Name, float Fraction, int32 PipsLit = 0, int32 PipsTotal = 0);
+	/** A boss bar is on screen (the music uses it). */
+	bool IsBossBarShown() const { return bBossBarShown; }
+	bool bBossBarShown = false;
 
 	/** Ghost Sense mark: degrees clockwise from straight ahead, and how strong (0 hides it). */
 	void SetGhostSense(float AngleDegrees, float Strength);
@@ -181,6 +184,9 @@ private:
 	bool bResuming = false;
 	FTimerHandle ResumeTimer;
 	FTimerHandle QuickSaveTimer;
+	FTimerHandle TownMapTimer;
+	int32 TownMapTries = 0;
+	void TryOpenTownMap();
 	FTimerHandle FentonPowerTimer;
 	double FentonPowerFloor = -1.0;
 	bool bFentonControlsDone = false;

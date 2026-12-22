@@ -163,7 +163,7 @@ private:
 	float CloakBlocked = 0.f;      // seconds before he may cloak again
 	float StunTime = 0.f;
 	float NextMove = 2.f;
-	int32 Move = 0;                // 0 none, 1 blaster, 2 net, 3 snare, 4 charge, 5 rockets
+	int32 Move = 0;                // 0 none, 1 blaster, 2 net, 3 snare, 4 charge, 5 rockets, 6 sniper
 	int32 MoveStep = 0;
 	float MoveTime = 0.f;
 	int32 ShotsLeft = 0;
@@ -230,4 +230,37 @@ private:
 	void SetJetFlare(float Amount);
 	/** Invisible Danny: he loses him, says a line and fires a radar beacon. True while he cannot see him. */
 	bool TickBeacon(float DeltaSeconds, class ACharacter* Player);
+
+	// the sniper, at the start of the first meeting (move 6)
+	bool bSnipeStance = false;
+	float SnipeFarTime = 0.f;
+	float SnipeLock = 0.f;
+	bool bSaidLockSound = false;
+	FVector AimPoint = FVector::ZeroVector;
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> SnipeLaser;
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> SnipeDot;
+	bool TickSnipe(float DeltaSeconds, class ACharacter* Player);
+	void ShowSnipeLaser(const FVector& From, const FVector& To, float Charge, float Thickness = 1.f);
+	void HideSnipeLaser();
+	void FireSnipe(class ACharacter* Player, bool bOnTarget);
+public:
+	/** First meeting: while Danny is farther than this (cm) Skulker snipes from a distance; closer, he switches to his blaster. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skulker|Sniper")
+	float SnipeRange = 1800.f;
+	/** Seconds the red dot must stay on Danny before the shot. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skulker|Sniper")
+	float SnipeLockSeconds = 3.f;
+	/** How far away he hangs back while sniping, and how high. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skulker|Sniper")
+	float SnipePerchDistance = 2400.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skulker|Sniper")
+	float SnipeHeight = 700.f;
+	/** How quickly the dot catches up with Danny (higher = harder to shake off). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skulker|Sniper")
+	float SnipeAimFollow = 2.6f;
+	/** Ghost power a raised shield loses when it stops the shot. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skulker|Sniper")
+	float SnipeShieldPowerCost = 25.f;
 };

@@ -3,6 +3,7 @@
 #include "Components/BillboardComponent.h"
 #include "Missions/DPInteractableComponent.h"
 #include "Missions/DPMissionSubsystem.h"
+#include "Core/DPProgressSubsystem.h"
 #include "TimerManager.h"
 
 ADPSecureComputer::ADPSecureComputer()
@@ -39,7 +40,8 @@ bool ADPSecureComputer::IsUploadStep() const
 void ADPSecureComputer::Refresh()
 {
 	const bool bUpload = IsUploadStep();
-	const bool bUsable = bUpload || IsUnlocked();
+	const UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(this);
+	const bool bUsable = bUpload || IsUnlocked() || (Progress && Progress->HasStoryFlag(TEXT("TechnusDestroyed")));     // (it says why it stays locked)
 	Interactable->PromptText = bUpload ? UploadPrompt : UpgradesPrompt;
 	if (bUsable != Interactable->IsActive())
 	{

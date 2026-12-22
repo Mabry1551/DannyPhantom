@@ -51,14 +51,18 @@ namespace
 				{ EDPObjectiveType::Custom, TEXT("M8_EmberPhase3"), TEXT("Finish Ember"), 1 },
 				{ EDPObjectiveType::Interact, TEXT("M8_EmberCapture"), TEXT("Capture Ember with the thermos"), 1 } } },
 			{ TEXT("Skulker"), TEXT("M10"), TEXT("/Game/Missions/Act1/DA_M10_TheHunter.DA_M10_TheHunter"), {
+				{ EDPObjectiveType::Custom, TEXT("M10_Skirmish"), TEXT("Survive the hunter"), 1 },
 				{ EDPObjectiveType::Custom, TEXT("M10_Skulker"), TEXT("Fight off Skulker"), 1 } } },
 			{ TEXT("Technus"), TEXT("M11"), TEXT("/Game/Missions/Act1/DA_M11_GhostInTheMachine.DA_M11_GhostInTheMachine"), {
-				{ EDPObjectiveType::Custom, TEXT("M11_Terminal"), TEXT("Smash the three haunted computers"), 3 },
-				{ EDPObjectiveType::DefeatGhosts, TEXT("M11_Boss"), TEXT("Defeat Technus and catch him in the thermos"), 1 } } },
+				{ EDPObjectiveType::Custom, TEXT("M11_Technus"), TEXT("Stop Technus: smash his machines, then wear him down with the Ecto Beam"), 1 },
+				{ EDPObjectiveType::Interact, TEXT("M11_TechnusCapture"), TEXT("Catch Technus with the thermos"), 1 } } },
 			{ TEXT("Plasmius"), TEXT("M12"), TEXT("/Game/Missions/Act1/DA_M12_TheReunion.DA_M12_TheReunion"), {
 				{ EDPObjectiveType::Custom, TEXT("M12_VladLoss"), TEXT("Stand up to Vlad Plasmius"), 1 },
 				{ EDPObjectiveType::Custom, TEXT("M12_ProtectJack"), TEXT("Protect Jack: get between him and Plasmius's shots"), 1 },
 				{ EDPObjectiveType::Custom, TEXT("M12_CrackShield"), TEXT("Hit Plasmius with two Ecto-Balls"), 1 } } },
+			{ TEXT("Rift"), TEXT("M10b"), TEXT("/Game/Missions/Act1/DA_M10b_TheRift.DA_M10b_TheRift"), {
+				{ EDPObjectiveType::Interact, TEXT("M10b_Rift"), TEXT("Reach into the rift"), 1 },
+				{ EDPObjectiveType::Custom, TEXT("M10b_RiftClosed"), TEXT("Close the rift with the Ecto Beam"), 1 } } },
 			{ TEXT("Ghosts"), TEXT("TestLab"), TEXT(""), {
 				{ EDPObjectiveType::DefeatGhosts, TEXT("TestLab_Ghosts"), TEXT("Defeat the ghosts"), 0 } } },
 		};
@@ -84,7 +88,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs GDPTestFight(TEXT("DP.TestFight"),
-		TEXT("Test map only. DP.TestFight <LunchLady|Ember|Skulker|Technus|Plasmius|Ghosts> [step]: start that boss fight (at a later part with step 1, 2 ...). DP.TestFight Stop: end it."),
+		TEXT("Test map only. DP.TestFight <LunchLady|Ember|Skulker|Technus|Rift|Plasmius|Ghosts> [step]: start that boss fight (at a later part with step 1, 2 ...). DP.TestFight Stop: end it."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			if (Args.Num() > 0)
@@ -92,6 +96,59 @@ namespace
 				ADPTestLab::RunFight(World, Args[0], Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 0);
 			}
 		}));
+}
+
+namespace
+{
+	TArray<TWeakObjectPtr<AActor>> RowSpawned;
+
+	FAutoConsoleCommandWithWorldAndArgs GDPTestDamageRow(TEXT("DP.TestDamageRow"),
+		TEXT("Test map only. Spawns one of each ordinary enemy in a row (hits shown and logged). DP.TestDamageRow clear: removes them."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			ADPTestLab::DamageRow(World, Args.Num() > 0 && Args[0].Equals(TEXT("clear"), ESearchCase::IgnoreCase));
+		}));
+}
+
+void ADPTestLab::DamageRow(UWorld* World, bool bClear)
+{
+	for (const TWeakObjectPtr<AActor>& A : RowSpawned)
+	{
+		if (A.IsValid()) { A->Destroy(); }
+	}
+	RowSpawned.Reset();
+	if (bClear || !InLab(World))
+	{
+		return;
+	}
+	TArray<AActor*> Found;
+	UGameplayStatics::GetAllActorsWithTag(World, TEXT("TestLab_DamageRow"), Found);
+	const FVector Start = Found.Num() > 0 ? Found[0]->GetActorLocation() : FVector(-6000.f, -6000.f, 120.f);
+	static const TCHAR* Kinds[] = {
+		TEXT("/Game/AI/Evil/GenericGhost/BP_GenericGhost.BP_GenericGhost_C"),
+		TEXT("/Game/AI/Evil/VladMasters/BP_Plasmius.BP_Plasmius_C"),
+		TEXT("/Game/AI/Evil/Technus/BP_TechnusGhost.BP_TechnusGhost_C"),
+		TEXT("/Script/DannyPhantom.DPRobotSpider"),
+		TEXT("/Game/Missions/Act1/Props/BP_ZapTarget.BP_ZapTarget_C"),
+	};
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	int32 i = 0;
+	for (const TCHAR* Path : Kinds)
+	{
+		UClass* Class = LoadClass<AActor>(nullptr, Path, nullptr, LOAD_Quiet | LOAD_NoWarn);
+		if (!Class)
+		{
+			continue;
+		}
+		if (AActor* A = World->SpawnActor<AActor>(Class, Start + FVector(450.f * i++, 0.f, 0.f), FRotator(0.f, -90.f, 0.f), Params))
+		{
+			RowSpawned.Add(A);
+		}
+	}
+	IConsoleManager::Get().FindConsoleVariable(TEXT("DP.LogHits"))->Set(1, ECVF_SetByConsole);
+	IConsoleManager::Get().FindConsoleVariable(TEXT("DP.ShowDamage"))->Set(1, ECVF_SetByConsole);
+	UE_LOG(LogDannyPhantom, Log, TEXT("Damage row: %d enemies spawned; every hit is shown and logged"), RowSpawned.Num());
 }
 
 FString ADPTestLab::PendingFight;
@@ -183,7 +240,7 @@ void ADPTestLab::StartNow(UWorld* World, const FString& Name, int32 Step)
 	const FLabFight* Fight = Fights().FindByPredicate([&Name](const FLabFight& F) { return Name.Equals(F.Name, ESearchCase::IgnoreCase); });
 	if (!Missions || !Fight)
 	{
-		UE_LOG(LogDannyPhantom, Warning, TEXT("DP.TestFight: no fight called '%s' (LunchLady, Ember, Skulker, Technus, Plasmius, Ghosts, Stop)"), *Name);
+		UE_LOG(LogDannyPhantom, Warning, TEXT("DP.TestFight: no fight called '%s' (LunchLady, Ember, Skulker, Technus, Rift, Plasmius, Ghosts, Stop)"), *Name);
 		return;
 	}
 	const UDPMissionData* Real = FCString::Strlen(Fight->MissionPath) > 0 ? LoadObject<UDPMissionData>(nullptr, Fight->MissionPath) : nullptr;

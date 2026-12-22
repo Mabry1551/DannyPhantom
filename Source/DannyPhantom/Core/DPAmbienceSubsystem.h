@@ -14,7 +14,10 @@ class USoundBase;
  *   /Game/Audio/Ambience/<name>          loops used by DP Ambience Area actors (Amb_Lab, Amb_Gym, Amb_Park ...)
  *   /Game/Audio/Music/Mus_Explore        music while nothing is happening
  *   /Game/Audio/Music/Mus_Fight          music while a ghost is near
- *   /Game/Audio/Music/Mus_Boss           music during a boss fight
+ *   /Game/Audio/Music/Mus_Boss           music during a boss fight (also whenever a boss bar is up)
+ *   /Game/Audio/Music/Mus_Tension        music while a ghost is around but not close yet
+ *   /Game/Audio/Music/Mus_CutsceneWarm   played quietly under cutscenes
+ *   /Game/Audio/Ambience/<loop>_Night    a night version of any loop, used at night when it exists
  *   /Game/Audio/Music/Sting_MissionComplete   played once when a mission ends
  * A missing file is simply silence. Changes fade over a second or two.
  */
@@ -57,4 +60,5 @@ private:
 	FTimerHandle UpdateTimer;
 	TWeakObjectPtr<UWorld> ChannelWorld;
 	float FightHold = 0.f;
+	float TensionHold = 0.f;
 };

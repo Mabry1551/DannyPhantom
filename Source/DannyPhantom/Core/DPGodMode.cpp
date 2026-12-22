@@ -22,6 +22,7 @@ static FAutoConsoleCommandWithWorld GDPGodMode(TEXT("DP.GodMode"), TEXT("Unlocks
 		}
 		Progress->SetStoryFlag(TEXT("HousesUnlocked"));
 		Progress->SetStoryFlag(TEXT("MapAllPlaces"));
+		Progress->SetStoryFlag(TEXT("TutorialOver"));
 		if (APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0))
 		{
 			// his own Blueprint keeps these two itself; without the second he cannot go ghost (so no ghost powers and no defence wheel)

@@ -113,6 +113,11 @@ def floor_z(x, y, z_from, z_to):
     h = unreal.SystemLibrary.line_trace_single(w, unreal.Vector(x, y, z_from), unreal.Vector(x, y, z_to), unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, False, [], unreal.DrawDebugTrace.NONE, True)
     return h.to_tuple()[4].z if h else None
 
+TOWN_FLAG = "VladInAmity"      # not set by any mission yet: a later one sets it when Vlad moves to Amity Park, and the town's mansion door opens
+def level_door(d, level, arrive, prompt, flag=None, locked=None):
+    d.modify(); d.set_editor_property("level_name", level); d.set_editor_property("arrival_location", arrive)
+    if flag: d.set_editor_property("required_story_flag", flag); d.set_editor_property("locked_prompt", unreal.Text(locked))
+    i = d.get_editor_property("interactable"); i.set_editor_property("prompt_text", unreal.Text(prompt)); i.set_editor_property("interact_radius", 260.0)
 AR = unreal.AssetRegistryHelpers.get_asset_registry()
 def find_bp(name, root, fallback):
     return next((str(a.package_name) for a in AR.get_assets_by_path(root, recursive=True) if str(a.asset_name) == name), fallback)
@@ -294,6 +299,8 @@ def do_wisconsin():
     # the castle: where the cutscene leaves Danny, and the way in
     point("M12 Forecourt", "M12_Forecourt", (DOOR[0], DOOR[1] - 750.0, 100.0), 90.0)
     trigger("M12 Castle Door", "M12_CastleDoor", (DOOR[0], DOOR[1] - 140.0, 160.0), (320, 160, 220))
+    # the castle's front doors, both ways: walking out of the party and back in stays in Wisconsin
+    level_door(spawn(unreal.DPLevelDoor, "Castle Front Doors (into the mansion)", (DOOR[0], DOOR[1] - 60.0, 160.0), -90.0), "VladsMansion", "Spawn_1", "Go into the castle")
 
     def arrival():
         DRIVE = 5.0; m = [DRIVE + t for t in marks("RT_Vlad")]; S = cine.Scene("LS_M12_Arrival", m[-1] + 1.0, CS[:-1])
@@ -345,6 +352,9 @@ def do_mansion():
     for zz in (60, 140, 220): b.box("Bookcase Books", 2900, 3100, -3736, -3732, zz, zz + 50, ("Curtain", "Green", "Yellow")[zz // 80 % 3], "Library", collide=False)
     # the punch bowl Jack stands at
     b.table("Punch Table", JACK[0], JACK[1] + 150.0, 240, 90, folder="Ballroom"); b.ball("Punch Bowl", JACK[0], JACK[1] + 150.0, 100, 60, "Curtain", "Ballroom", collide=False)
+    # the mansion's front door used to lead to Amity Park; the castle is in Wisconsin, so it leads to its own forecourt
+    for d in [a for a in acts.values() if isinstance(a, unreal.DPLevelDoor) and str(a.get_editor_property("level_name")) in ("OpenWorldMap", "Wisconsin")]:
+        level_door(d, "Wisconsin", "Spawn_Castle", "Step outside"); print("mansion front door leads to Wisconsin:", d.get_actor_label())
     # points and people
     point("M12 Mansion Arrive", "M12_MansionArrive", (-700.0, 45.0, FZ + 100.0), 0.0)
     point("M12 Guest Exit", "M12_GuestExit", (-900.0, 45.0, FZ + 100.0))
@@ -376,7 +386,7 @@ def do_mansion():
     PM, PS = mesh_path("Plasmius"); P_IDLE = idle_path("Plasmius"); PA = "/Game/Characters/danny/DannyPhantom/Animations/"
     def portal():
         S = cine.Scene("LS_M12_Portal", scene_len("RT_Lab") + 1.0, CS[:-1])
-        d = S.person("Danny (Phantom)", PHA, DS); dp = (1440.0, -5250.0, FZ); stand(S, d, dp, face(dp, (1440.0, -5900.0))); try_anim(S, d, PA + "Breathing_Idle", 0.0, S.T)
+        d = S.person("Danny (Phantom)", PHA, DS); dp = (1440.0, -5250.0, FZ); stand(S, d, dp, face(dp, (1440.0, -5900.0))); try_anim(S, d, PA + "Idle", 0.0, S.T)
         m = marks("RT_Lab")
         S.cuts([S.shot("Cam 1 the portal", (1440.0, -4650.0, FZ + 240.0), (1440.0, -5900.0, FZ + 260.0), 0.0, m[1], 24.0, pos2=(1440.0, -4850.0, FZ + 220.0)),
                 S.shot("Cam 2 Danny", (1560.0, -5600.0, FZ + 165.0), (dp[0], dp[1], FZ + 140.0), m[1], S.T, 45.0)])
@@ -385,7 +395,7 @@ def do_mansion():
     def reveal():
         S = cine.Scene("LS_M12_Reveal", scene_len("RT_Reveal") + 1.0, CS[:-1])
         dp, vp = (HALL[0], HALL[1], FZ), (HALL[0] + 260.0, HALL[1], FZ + 70.0)
-        d = S.person("Danny (Phantom)", PHA, DS); stand(S, d, dp, face(dp, vp)); try_anim(S, d, PA + "Breathing_Idle", 0.0, S.T)
+        d = S.person("Danny (Phantom)", PHA, DS); stand(S, d, dp, face(dp, vp)); try_anim(S, d, PA + "Idle", 0.0, S.T)
         v = S.person("Plasmius", PM, PS); stand(S, v, vp, face(vp, dp)); try_anim(S, v, P_IDLE, 0.0, S.T)
         cams = {"Vlad": ((dp[0] - 150.0, dp[1] - 170.0, FZ + 150.0), (vp[0], vp[1], FZ + 210.0), 40.0), "Danny": ((vp[0] + 130.0, vp[1] + 150.0, FZ + 190.0), (dp[0], dp[1], FZ + 135.0), 45.0),
                 "*": ((HALL[0] + 130.0, HALL[1] - 620.0, FZ + 170.0), (HALL[0] + 130.0, HALL[1], FZ + 150.0), 28.0)}
@@ -429,6 +439,8 @@ def do_town():
     doors = [a for a in eas.get_all_level_actors() if isinstance(a, unreal.DPLevelDoor)]
     door = next((a for a in doors if "WP_ToFentonWorks" in [str(t) for t in a.tags]), None) or next((a for a in doors if str(a.get_editor_property("level_name")) == "FentonWorks"), None)
     if not door: raise RuntimeError("the Fenton Works front door was not found in town")
+    for d in [a for a in doors if str(a.get_editor_property("level_name")) == "VladsMansion"]:
+        level_door(d, "VladsMansion", "Spawn_1", "Go into the mansion", TOWN_FLAG, "Locked: nobody has moved in yet"); print("town mansion door locked until", TOWN_FLAG)
     dl = door.get_actor_location()
     start = next((a for a in eas.get_all_level_actors() if isinstance(a, unreal.PlayerStart) and str(a.get_editor_property("player_start_tag")) == "Spawn_1"), None)
     out = unreal.Vector(start.get_actor_location().x - dl.x, start.get_actor_location().y - dl.y, 0).normal() if start else unreal.Vector(1, 0, 0)

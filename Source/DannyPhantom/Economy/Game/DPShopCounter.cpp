@@ -32,7 +32,10 @@ void ADPShopCounter::HandleUsed(AActor* Interactor)
 {
 	if (!IsUnlocked())
 	{
-		if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this)) { Missions->ShowTip(LockedTip, 6.f); }
+		const UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(this);
+		const bool bNever = Progress && Progress->HasStoryFlag(TEXT("TechnusDestroyed")) && RequiredStoryFlag == TEXT("UpgradesUnlocked");
+		const FText& Tip = bNever ? NeverOpenTip : LockedTip;
+		if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this); Missions && !Tip.IsEmpty()) { Missions->ShowTip(Tip, 8.f); }
 		return;
 	}
 	const APawn* Pawn = Cast<APawn>(Interactor);

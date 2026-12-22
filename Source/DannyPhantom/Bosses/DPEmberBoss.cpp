@@ -6,6 +6,9 @@
 #include "GameFramework/PlayerController.h"
 
 #include "Components/CapsuleComponent.h"
+#include "Combat/DPCombatSubsystem.h"
+#include "Audio/SndGameSound.h"
+#include "NiagaraFunctionLibrary.h"
 #include "GameFramework/Character.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/DPStealthSubsystem.h"
@@ -70,6 +73,12 @@ ADPEmberBoss::ADPEmberBoss()
 void ADPEmberBoss::BeginPlay()
 {
 	Super::BeginPlay();
+	StageSpot = GetActorLocation();
+	GetCharacterMovement()->bRunPhysicsWithNoController = true;      // she walks with no AI controller (phase 3 running)
+	auto Load = [](TObjectPtr<UAnimationAsset>& Slot, const TCHAR* Path) { if (!Slot) { Slot = LoadObject<UAnimationAsset>(nullptr, Path); } };
+	Load(RunAnimation, TEXT("/Game/Characters/Ember/Animations/Running.Running"));
+	Load(JumpAnimation, TEXT("/Game/Characters/Ember/Animations/Great_Sword_Jump_Attack.Great_Sword_Jump_Attack"));
+	Load(CallingAnimation, TEXT("/Game/Characters/Ember/Animations/Calling.Calling"));
 	Capture->InteractTag = CaptureTag;
 	if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
 	{
@@ -92,6 +101,10 @@ void ADPEmberBoss::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(PulseTimer);
 	GetWorldTimerManager().ClearTimer(PulseGrowTimer);
 	GetWorldTimerManager().ClearTimer(ShieldOffTimer);
+	for (FTimerHandle* T : { &RingTimer, &BurstTickTimer, &BurstEndTimer, &PopTimer, &PopEndTimer, &RelocateTimer, &MoveTimer, &LandTimer })
+	{
+		GetWorldTimerManager().ClearTimer(*T);
+	}
 	if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
 	{
 		Missions->OnObjectiveChanged.RemoveDynamic(this, &ADPEmberBoss::HandleObjectiveChanged);
@@ -133,6 +146,7 @@ void ADPEmberBoss::UpdatePhase()
 			break;
 		}
 	}
+	if (Phase == EDPEmberPhase::ShieldBurst && Missions->IsCurrentObjective(EDPObjectiveType::Custom, ShieldPhaseTag)) { return; }   // the burst finishes first
 	if (Missions->IsCurrentObjective(EDPObjectiveType::Custom, ShieldPhaseTag)) { SetPhase(EDPEmberPhase::Shielded); }
 	else if (Missions->IsCurrentObjective(EDPObjectiveType::Custom, SpeakerTag)) { SetPhase(EDPEmberPhase::Speakers); }
 	else if (Missions->IsCurrentObjective(EDPObjectiveType::Custom, ExposedPhaseTag)) { SetPhase(EDPEmberPhase::Exposed); }
@@ -147,7 +161,21 @@ void ADPEmberBoss::SetPhase(EDPEmberPhase NewPhase)
 	{
 		return;
 	}
+	const EDPEmberPhase Before = Phase;
 	Phase = NewPhase;
+	if (Phase != EDPEmberPhase::Exposed)
+	{
+		// phase 3's extras stop (and a pop-up shield goes) whenever she leaves it
+		GetWorldTimerManager().ClearTimer(PopTimer);
+		GetWorldTimerManager().ClearTimer(RelocateTimer);
+		EndPopShield();
+		StopMoving();
+	}
+	if (Phase == EDPEmberPhase::Hidden && Before != EDPEmberPhase::Hidden && bLeftStage)
+	{
+		SetActorLocation(StageSpot, false, nullptr, ETeleportType::ResetPhysics);     // a fresh try starts on the stage again
+		bLeftStage = false;
+	}
 	// while she performs, aim help (homing, lock-on) leaves her alone, so only a shot aimed at her on purpose fails the mission
 	if (Phase == EDPEmberPhase::Hidden || Phase == EDPEmberPhase::Performing) { Tags.Remove(TEXT("Enemy")); }
 	else { Tags.AddUnique(TEXT("Enemy")); }
@@ -165,10 +193,11 @@ void ADPEmberBoss::SetPhase(EDPEmberPhase NewPhase)
 	case EDPEmberPhase::Speakers: Anim = PerformAnimation ? PerformAnimation.Get() : FightAnimation.Get(); break;
 	case EDPEmberPhase::Exposed:  Anim = FightAnimation; break;
 	case EDPEmberPhase::Weakened: Anim = WeakenedAnimation ? WeakenedAnimation.Get() : FightAnimation.Get(); break;
+	case EDPEmberPhase::ShieldBurst: Anim = StrumAnimation ? StrumAnimation.Get() : PerformAnimation.Get(); break;
 	default: break;
 	}
 	// her song: on while she is on stage in any form but beaten
-	const bool bSing = PerformSound && (Phase == EDPEmberPhase::Performing || Phase == EDPEmberPhase::Shielded || Phase == EDPEmberPhase::Speakers || Phase == EDPEmberPhase::Exposed);
+	const bool bSing = PerformSound && (Phase == EDPEmberPhase::Performing || Phase == EDPEmberPhase::Shielded || Phase == EDPEmberPhase::Speakers || Phase == EDPEmberPhase::Exposed || Phase == EDPEmberPhase::ShieldBurst);
 	if (bSing && !Song->IsPlaying())
 	{
 		Song->AttenuationOverrides.FalloffDistance = SongDistance;
@@ -180,7 +209,11 @@ void ADPEmberBoss::SetPhase(EDPEmberPhase NewPhase)
 		Song->FadeOut(1.5f, 0.f);
 	}
 	LoopAnimation = Anim;
-	if (Anim)
+	if (Phase == EDPEmberPhase::Weakened && CallingAnimation)
+	{
+		GetMesh()->PlayAnimation(CallingAnimation, false);      // beaten: she plays it once and holds the last pose
+	}
+	else if (Anim)
 	{
 		GetMesh()->PlayAnimation(Anim, true);
 	}
@@ -188,7 +221,7 @@ void ADPEmberBoss::SetPhase(EDPEmberPhase NewPhase)
 	GetWorldTimerManager().ClearTimer(StrumTimer);
 	GetWorldTimerManager().ClearTimer(WaveTimer);
 	GetWorldTimerManager().ClearTimer(LoopTimer);
-	const float StrumEvery = (Phase == EDPEmberPhase::Shielded || Phase == EDPEmberPhase::Speakers) ? ShieldedStrumInterval : (Phase == EDPEmberPhase::Exposed ? ExposedStrumInterval : 0.f);
+	const float StrumEvery = (Phase == EDPEmberPhase::Shielded || Phase == EDPEmberPhase::Speakers) ? ShieldedStrumInterval : (Phase == EDPEmberPhase::Exposed ? ExposedStrumInterval * BurstSpeedUp : 0.f);
 	if (StrumEvery > 0.f)
 	{
 		GetWorldTimerManager().SetTimer(StrumTimer, this, &ADPEmberBoss::Strum, StrumEvery, true, StrumEvery * 0.6f);
@@ -199,8 +232,14 @@ void ADPEmberBoss::SetPhase(EDPEmberPhase NewPhase)
 	if (Phase == EDPEmberPhase::Shielded || Phase == EDPEmberPhase::Speakers || Phase == EDPEmberPhase::Exposed)
 	{
 		GetWorldTimerManager().SetTimer(StealthTimer, this, &ADPEmberBoss::WatchForInvisible, 0.3f, true);
-		const float Interval = Phase == EDPEmberPhase::Exposed ? ExposedFireInterval : ShieldedFireInterval;
-		GetWorldTimerManager().SetTimer(FireTimer, this, &ADPEmberBoss::Fire, Interval, true, 1.f);
+		const float Interval = Phase == EDPEmberPhase::Exposed ? ExposedFireInterval * BurstSpeedUp : ShieldedFireInterval;
+		GetWorldTimerManager().SetTimer(FireTimer, this, &ADPEmberBoss::Fire, FMath::Max(Interval, 0.3f), true, 1.f);
+	}
+	if (Phase == EDPEmberPhase::Exposed)
+	{
+		GetWorldTimerManager().SetTimer(PopTimer, this, &ADPEmberBoss::PopShield, PopShieldEvery, true, PopShieldEvery * 0.7f);
+		if (!bLeftStage) { LeaveStage(); }
+		else { GetWorldTimerManager().SetTimer(RelocateTimer, this, &ADPEmberBoss::Relocate, FMath::FRandRange(RelocateEveryMin, RelocateEveryMax), false); }
 	}
 	UE_LOG(LogDannyPhantom, Log, TEXT("Ember phase: %s"), *UEnum::GetValueAsString(Phase));
 	UpdateLooks();
@@ -405,7 +444,7 @@ void ADPEmberBoss::ReceiveDPHit()
 		// between pulses: this one gets through
 		if (++ShieldHitCount >= ShieldHits)
 		{
-			Missions->ReportObjectiveEvent(EDPObjectiveType::Custom, ShieldPhaseTag, 1);
+			StartShieldBurst();          // the shield breaks: it bursts out in rings first, then phase 3
 		}
 	}
 	else if (Phase == EDPEmberPhase::Speakers)
@@ -414,6 +453,11 @@ void ADPEmberBoss::ReceiveDPHit()
 	}
 	else if (Phase == EDPEmberPhase::Exposed)
 	{
+		if (bPopShield)
+		{
+			OnShieldHit();           // her pop-up shield took it
+			return;
+		}
 		if (++ExposedHitCount >= ExposedHits)
 		{
 			if (bRecovered)
@@ -442,7 +486,7 @@ void ADPEmberBoss::Fire()
 {
 	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
 	const UDPStealthSubsystem* Stealth = UDPStealthSubsystem::Get(this);
-	if (!Player || !FireballClass || (Stealth && Stealth->IsPlayerHidden()))
+	if (!Player || !FireballClass || bMoving || (Stealth && Stealth->IsPlayerHidden()))
 	{
 		return;          // she cannot aim at what she cannot see
 	}
@@ -461,7 +505,7 @@ void ADPEmberBoss::Fire()
 
 void ADPEmberBoss::Strum()
 {
-	if (!UGameplayStatics::GetPlayerPawn(this, 0))
+	if (!UGameplayStatics::GetPlayerPawn(this, 0) || bMoving)
 	{
 		return;
 	}
@@ -637,4 +681,262 @@ bool ADPEmberBoss::TryThermosCapture(AActor* Catcher)
 bool ADPEmberBoss::CanThermosCapture(const AActor* Catcher) const
 {
 	return Phase == EDPEmberPhase::Weakened && Capture && Capture->CanInteract(Catcher);
+}
+
+// =====================================================================================================================
+// When the shield breaks: rings burst out of her, then phase 3 (faster, pop-up shields, off the stage)
+// =====================================================================================================================
+
+void ADPEmberBoss::StartShieldBurst()
+{
+	SetPhase(EDPEmberPhase::ShieldBurst);
+	Tags.AddUnique(TEXT("Immune"));                    // nothing lands while it bursts
+	BurstOrigin = GetActorLocation() - FVector(0.f, 0.f, GetSimpleCollisionHalfHeight() - 60.f);
+	RingsLeft = BurstRings;
+	StartPulse(FLinearColor(1.f, 0.12f, 0.75f), 700.f, false);
+	if (UNiagaraSystem* FX = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FX/Layered/NS_EmberShieldBurst.NS_EmberShieldBurst")))
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, FX, GetActorLocation());
+	}
+	UGameSoundLibrary::PlayGameSound(this, TEXT("EmberShieldBreak"), GetActorLocation(), true);
+	UE_LOG(LogDannyPhantom, Log, TEXT("Ember's shield broke: %d rings"), BurstRings);
+	FireBurstRing();
+	GetWorldTimerManager().SetTimer(RingTimer, this, &ADPEmberBoss::FireBurstRing, BurstRingGap, true);
+	GetWorldTimerManager().SetTimer(BurstTickTimer, this, &ADPEmberBoss::TickBurst, 0.02f, true);
+	const float Last = BurstRingGap * (BurstRings - 1) + BurstRadius / FMath::Max(BurstRingSpeed, 100.f);
+	GetWorldTimerManager().SetTimer(BurstEndTimer, this, &ADPEmberBoss::EndShieldBurst, Last + 0.2f, false);
+}
+
+void ADPEmberBoss::FireBurstRing()
+{
+	if (RingsLeft-- <= 0)
+	{
+		GetWorldTimerManager().ClearTimer(RingTimer);
+		return;
+	}
+	UStaticMesh* RingMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FX/Ember/SM_EmberBurstRing.SM_EmberBurstRing"));
+	if (!RingMesh)
+	{
+		RingMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	}
+	UStaticMeshComponent* M = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+	M->SetStaticMesh(RingMesh);
+	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	M->SetCastShadow(false);
+	M->SetUsingAbsoluteLocation(true);
+	M->SetUsingAbsoluteRotation(true);
+	M->SetUsingAbsoluteScale(true);
+	M->SetupAttachment(GetRootComponent());
+	M->RegisterComponent();
+	M->SetWorldLocation(BurstOrigin);
+	if (UMaterialInterface* Look = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Powers/Shields/MI_Shield_Ember.MI_Shield_Ember")))
+	{
+		M->SetMaterial(0, Look);
+	}
+	FRing& R = Rings.AddDefaulted_GetRef();
+	R.Mesh = M;
+	R.Radius = 60.f;
+	UGameSoundLibrary::PlayGameSound(this, TEXT("EmberShieldBurst"), GetActorLocation(), true);
+}
+
+void ADPEmberBoss::TickBurst()
+{
+	ACharacter* Player = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	const float Step = BurstRingSpeed * 0.02f;
+	for (int32 i = Rings.Num() - 1; i >= 0; --i)
+	{
+		FRing& R = Rings[i];
+		UStaticMeshComponent* M = R.Mesh.Get();
+		const float Before = R.Radius;
+		R.Radius += Step;
+		if (!M || R.Radius > BurstRadius)
+		{
+			if (M) { M->DestroyComponent(); }
+			Rings.RemoveAt(i);
+			continue;
+		}
+		// the ring mesh is 50 cm across its centre line at scale 1; it stays about a metre tall
+		M->SetWorldScale3D(FVector(R.Radius / 50.f, R.Radius / 50.f, 14.f));
+		if (Player && !R.bHitDanny)
+		{
+			const FVector To = Player->GetActorLocation() - BurstOrigin;
+			const float Flat = To.Size2D();
+			if (Flat >= Before - 40.f && Flat <= R.Radius + 40.f && FMath::Abs(To.Z) < 450.f)
+			{
+				R.bHitDanny = true;
+				UDPCombatSubsystem::HurtPlayerUnblockable(this, TEXT("EmberShieldBurst"));
+				UDPCombatSubsystem::StripPlayerPowers(this);
+				if (UDPCombatSubsystem* Combat = UDPCombatSubsystem::Get(this))
+				{
+					Combat->Flash(Player, FLinearColor(1.f, 0.2f, 0.75f), 0.25f);
+					Combat->JoltCamera(0.6f);
+				}
+				Player->LaunchCharacter(To.GetSafeNormal2D() * 500.f + FVector(0.f, 0.f, 220.f), true, true);
+			}
+		}
+	}
+	if (Rings.Num() == 0 && RingsLeft <= 0)
+	{
+		GetWorldTimerManager().ClearTimer(BurstTickTimer);
+	}
+}
+
+void ADPEmberBoss::EndShieldBurst()
+{
+	GetWorldTimerManager().ClearTimer(RingTimer);
+	GetWorldTimerManager().ClearTimer(BurstTickTimer);
+	for (FRing& R : Rings) { if (R.Mesh.IsValid()) { R.Mesh->DestroyComponent(); } }
+	Rings.Reset();
+	Tags.Remove(TEXT("Immune"));
+	if (UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(this))
+	{
+		if (Missions->IsCurrentObjective(EDPObjectiveType::Custom, ShieldPhaseTag))
+		{
+			Missions->ReportObjectiveEvent(EDPObjectiveType::Custom, ShieldPhaseTag, 1);     // phase 3 follows from the mission
+			return;
+		}
+	}
+	SetPhase(EDPEmberPhase::Exposed);        // (outside the mission's step, e.g. a test: straight on)
+}
+
+void ADPEmberBoss::PopShield()
+{
+	if (Phase != EDPEmberPhase::Exposed || !Bubble)
+	{
+		return;
+	}
+	bPopShield = true;
+	Tags.AddUnique(TEXT("Immune"));
+	Bubble->SetVisibility(true);
+	if (UMaterialInstanceDynamic* D = Cast<UMaterialInstanceDynamic>(Bubble->GetMaterial(0)))
+	{
+		D->SetVectorParameterValue(TEXT("Colour"), FLinearColor(1.f, 0.18f, 0.75f, 1.f));
+		D->SetScalarParameterValue(TEXT("Opacity"), 1.f);
+	}
+	UGameSoundLibrary::PlayGameSound(this, TEXT("EmberShieldPop"), GetActorLocation(), true);
+	GetWorldTimerManager().SetTimer(PopEndTimer, this, &ADPEmberBoss::EndPopShield, PopShieldSeconds, false);
+}
+
+void ADPEmberBoss::EndPopShield()
+{
+	if (!bPopShield)
+	{
+		return;
+	}
+	bPopShield = false;
+	Tags.Remove(TEXT("Immune"));
+	if (Bubble && Phase != EDPEmberPhase::Shielded && Phase != EDPEmberPhase::Speakers)
+	{
+		Bubble->SetVisibility(false);
+	}
+}
+
+TArray<FVector> ADPEmberBoss::FindSpots() const
+{
+	TArray<FVector> Spots;
+	TArray<AActor*> Tagged;
+	for (int32 i = 1; i <= 12; ++i)
+	{
+		Tagged.Reset();
+		UGameplayStatics::GetAllActorsWithTag(this, FName(*FString::Printf(TEXT("EmberSpot%02d"), i)), Tagged);
+		for (const AActor* A : Tagged) { Spots.Add(A->GetActorLocation()); }
+	}
+	if (Spots.Num() > 0)
+	{
+		return Spots;
+	}
+	// none placed: a ring of spots round the stage, on whatever ground is there
+	for (int32 i = 0; i < 8; ++i)
+	{
+		const float Angle = i * PI / 4.f;
+		const FVector Top = StageSpot + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * SpotRingRadius + FVector(0.f, 0.f, 400.f);
+		FHitResult Hit;
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(EmberSpot), false, this);
+		if (GetWorld()->LineTraceSingleByChannel(Hit, Top, Top - FVector(0.f, 0.f, 4000.f), ECC_WorldStatic, Query))
+		{
+			Spots.Add(Hit.ImpactPoint + FVector(0.f, 0.f, GetSimpleCollisionHalfHeight() + 5.f));
+		}
+	}
+	return Spots;
+}
+
+void ADPEmberBoss::LeaveStage()
+{
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	const TArray<FVector> Spots = FindSpots();
+	if (!Player || Spots.Num() == 0)
+	{
+		bLeftStage = true;       // nowhere to go: she fights from where she is
+		return;
+	}
+	// off the stage on the side nearest Danny, but not on top of him
+	FVector Best = Spots[0];
+	float BestScore = TNumericLimits<float>::Max();
+	for (const FVector& S : Spots)
+	{
+		const float D = FVector::Dist2D(S, Player->GetActorLocation());
+		const float Score = FMath::Abs(D - 1100.f);
+		if (Score < BestScore) { BestScore = Score; Best = S; }
+	}
+	bLeftStage = true;
+	StopMoving();
+	if (JumpAnimation)
+	{
+		GetMesh()->PlayAnimation(JumpAnimation, false);
+	}
+	const FVector Flat = Best - GetActorLocation();
+	const float Time = 0.9f;
+	LaunchCharacter(FVector(Flat.X / Time, Flat.Y / Time, 650.f), true, true);
+	UGameSoundLibrary::PlayGameSound(this, TEXT("EmberJump"), GetActorLocation(), true);
+	GetWorldTimerManager().SetTimer(LandTimer, this, &ADPEmberBoss::BackToLoop, 1.2f, false);
+	GetWorldTimerManager().SetTimer(RelocateTimer, this, &ADPEmberBoss::Relocate, FMath::FRandRange(RelocateEveryMin, RelocateEveryMax), false);
+	UE_LOG(LogDannyPhantom, Log, TEXT("Ember jumps off the stage"));
+}
+
+void ADPEmberBoss::Relocate()
+{
+	if (Phase != EDPEmberPhase::Exposed)
+	{
+		return;
+	}
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	TArray<FVector> Spots = FindSpots();
+	// somewhere not next to Danny and not where she is now
+	Spots.RemoveAll([&](const FVector& S) { return (Player && FVector::Dist2D(S, Player->GetActorLocation()) < 800.f) || FVector::Dist2D(S, GetActorLocation()) < 500.f; });
+	if (Spots.Num() > 0)
+	{
+		MoveTarget = Spots[FMath::RandRange(0, Spots.Num() - 1)];
+		bMoving = true;
+		MoveAge = 0.f;
+		if (RunAnimation) { GetMesh()->PlayAnimation(RunAnimation, true); }
+		GetWorldTimerManager().SetTimer(MoveTimer, this, &ADPEmberBoss::TickMove, 0.03f, true);
+	}
+	GetWorldTimerManager().SetTimer(RelocateTimer, this, &ADPEmberBoss::Relocate, FMath::FRandRange(RelocateEveryMin, RelocateEveryMax), false);
+}
+
+void ADPEmberBoss::TickMove()
+{
+	MoveAge += 0.03f;
+	FVector To = MoveTarget - GetActorLocation();
+	To.Z = 0.f;
+	if (To.Size() < 120.f || MoveAge > 5.f)
+	{
+		StopMoving();
+		FacePlayer();
+		return;
+	}
+	AddMovementInput(To.GetSafeNormal(), 1.f);
+	SetActorRotation(FRotator(0.f, To.Rotation().Yaw, 0.f));
+}
+
+void ADPEmberBoss::StopMoving()
+{
+	GetWorldTimerManager().ClearTimer(MoveTimer);
+	if (!bMoving)
+	{
+		return;
+	}
+	bMoving = false;
+	GetCharacterMovement()->StopMovementImmediately();
+	BackToLoop();
 }

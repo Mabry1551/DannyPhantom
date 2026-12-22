@@ -29,6 +29,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shop", meta = (MultiLine = true))
 	FText LockedTip = NSLOCTEXT("DP", "ShopLocked", "You can't buy anything yet. Buying opens up later in the story.");
 
+	/** Shown instead when the shops can never open in this game: Technus was destroyed, not caught and uploaded. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Shop")
+	FText NeverOpenTip = NSLOCTEXT("DP", "ShopNeverOpen", "Closed for good. With Technus destroyed there was nothing to load into the Fentons' secure computer, and the town's shops never opened up to you.");
+
 protected:
 	virtual void BeginPlay() override;
 

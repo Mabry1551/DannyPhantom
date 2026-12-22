@@ -202,7 +202,12 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
-private:
+protected:
+	/** For heavier vehicles: something in the way that it ploughs through instead of braking for (true: no braking). */
+	virtual bool RamThrough(AActor* Other) { return false; }
+	/** Something it ran into (a wall, a parked car, a traffic car). */
+	virtual void OnBumped(AActor* Other, float IntoSpeed) {}
+
 	UFUNCTION()
 	void HandleDoor(AActor* Interactor);
 

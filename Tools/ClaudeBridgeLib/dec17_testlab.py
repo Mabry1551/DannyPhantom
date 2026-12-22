@@ -41,9 +41,10 @@ def grab():
             ll = [a for a in A if isinstance(a, unreal.DPLunchLadyBoss)]
             take("LunchLady", ll, -174.0)
         if name == "Casper_High":
-            tech = [a for a in A if isinstance(a, unreal.DPGhostWave) and prop(a, "wave_tag") == "M11_Boss"]
-            term = [a for a in A if isinstance(a, unreal.DPHitTarget) and prop(a, "report_tag") == "M11_Terminal"]
-            take("Technus", tech + term, -174.45)
+            tech = [a for a in A if isinstance(a, unreal.DPTechnusBoss)]
+            term = [a for a in A if "TechnusSpawn" in [str(t) for t in a.tags]]
+            spots = [a for a in A if any(str(t).startswith("TechnusSpot") for t in a.tags)]
+            take("Technus", tech + term + spots, -174.45, centre=[loc(tech[0]).x, loc(tech[0]).y] if tech else None)
         if name == "OpenWorldMap":
             em = [a for a in A if isinstance(a, unreal.DPEmberBoss) and prop(a, "mission_id") == "M8"]
             spk = [a for a in A if isinstance(a, unreal.DPHitTarget) and prop(a, "report_tag") == "M8_Speaker"]
@@ -164,8 +165,8 @@ gw.get_editor_property("area").set_box_extent(unreal.Vector(800, 800, 30))
 # ---- 5. the buttons in the middle ---------------------------------------------------------------------------------
 COLS = [("LUNCH LADY", "LunchLady", ["Fight", "Capture (she is worn out)"]),
         ("EMBER", "Ember", ["Loudspeakers", "Break her shield", "Finish her", "Capture"]),
-        ("SKULKER", "Skulker", ["Arena fight"]),
-        ("TECHNUS", "Technus", ["Haunted computers", "Technus himself"]),
+        ("SKULKER", "Skulker", ["Street skirmish (sniper)", "Arena fight"]),
+        ("TECHNUS", "Technus", ["Machines, then Technus", "Capture (he is worn down)"]),
         ("PLASMIUS", "Plasmius", ["Fight 1 (the loss)", "Protect Jack", "Crack his shield"]),
         ("GHOSTS", "Ghosts", ["Three ghosts"])]
 CG = 620.0; cx0 = -CG * (len(COLS) - 1) / 2.0

@@ -231,7 +231,7 @@ EDPPower UDPProgressSubsystem::GetZoneRewardPower(EDPZone Zone)
 	{
 	case EDPZone::SchoolArea:      return EDPPower::EctoBall;
 	case EDPZone::NastyBurgerArea: return EDPPower::EctoShield;
-	case EDPZone::Subdivision:     return EDPPower::EctoBeam;
+	case EDPZone::Subdivision:     return EDPPower::None;          // the Ecto Beam now comes from the rift (M10b); old saves keep it
 	case EDPZone::SamsHouseArea:   return EDPPower::EctoTeleport;
 	case EDPZone::Beach:           return EDPPower::IceBeam;
 	default:                       return EDPPower::None;
@@ -615,4 +615,32 @@ bool UDPProgressSubsystem::IsPowerCoolingDown(EDPPower Power) const
 {
 	const double* Until = CooldownUntil.Find(Power);
 	return Until && FPlatformTime::Seconds() < *Until;
+}
+
+bool UDPProgressSubsystem::IsTutorialOver(const UObject* WorldContextObject)
+{
+	const UDPProgressSubsystem* Progress = Get(WorldContextObject);
+	return !Progress || Progress->HasStoryFlag(TEXT("TutorialOver")) || Progress->HasCompletedMission(TEXT("M2"));
+}
+
+bool UDPProgressSubsystem::TutorialAllowsMap(const UObject* WorldContextObject, FName Map)
+{
+	// home, and the town on the way there (the school bus drops Danny in town and he walks home), are always open
+	if (Map.IsNone() || Map == TEXT("FentonWorks") || Map == TEXT("OpenWorldMap") || IsTutorialOver(WorldContextObject))
+	{
+		return true;
+	}
+	const UDPMissionSubsystem* Missions = UDPMissionSubsystem::Get(WorldContextObject);
+	const UDPMissionData* Active = Missions ? Missions->GetActiveMission() : nullptr;
+	if (Active)
+	{
+		for (const FDPObjective& O : Active->Objectives)
+		{
+			if ((O.Type == EDPObjectiveType::ReachMap && O.TargetTag == Map) || O.OpenMapOnComplete == Map)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }

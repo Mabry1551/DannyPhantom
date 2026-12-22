@@ -40,6 +40,12 @@
  },
  "kinds": {},
  "maps": {
+  "Beach": {
+   "added": {},
+   "changed": {},
+   "swapped": {},
+   "tags": {}
+  },
   "Casper_High": {
    "added": {},
    "changed": {},
@@ -12797,6 +12803,28 @@
    "swapped": {},
    "tags": {}
   },
+  "OpenWorldMap": {
+   "added": {
+    "openworldmap-skulker-chase-route-route-skulker-chase-01": "Skulker chase 01",
+    "openworldmap-skulker-chase-route-route-skulker-chase-02": "Skulker chase 02",
+    "openworldmap-skulker-chase-route-route-skulker-chase-03": "Skulker chase 03",
+    "openworldmap-skulker-chase-route-route-skulker-chase-04": "Skulker chase 04",
+    "openworldmap-skulker-chase-route-route-skulker-chase-05": "Skulker chase 05",
+    "openworldmap-skulker-chase-route-route-skulker-chase-06": "Skulker chase 06",
+    "openworldmap-skulker-chase-route-route-skulker-chase-07": "Skulker chase 07",
+    "openworldmap-skulker-chase-route-route-skulker-chase-08": "Skulker chase 08",
+    "openworldmap-skulker-chase-route-route-skulker-chase-09": "Skulker chase 09",
+    "openworldmap-skulker-chase-route-route-skulker-chase-10": "Skulker chase 10",
+    "openworldmap-skulker-chase-route-route-skulker-chase-11": "Skulker chase 11"
+   },
+   "changed": {
+    "M10 Skulker": {
+     "prop:Is Spatially Loaded": "yes"
+    }
+   },
+   "swapped": {},
+   "tags": {}
+  },
   "OpsCenter": {
    "added": {},
    "changed": {},
@@ -12808,12 +12836,18 @@
    "changed": {},
    "swapped": {},
    "tags": {}
+  },
+  "Wisconsin": {
+   "added": {},
+   "changed": {},
+   "swapped": {},
+   "tags": {}
   }
  },
  "settings": {
   "DP.WheelHoldSeconds": {
    "before": "1.25",
-   "value": "1.25"
+   "value": "0.75"
   }
  }
 }

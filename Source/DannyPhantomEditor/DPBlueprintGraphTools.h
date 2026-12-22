@@ -119,6 +119,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
 	static bool ConnectPins(UBlueprint* Blueprint, const FString& GraphName, const FString& FromNode, FName FromPin, const FString& ToNode, FName ToPin);
 
+	/** Removes one wire: FromNode's output pin to ToNode's input pin. True if it was there. */
+	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
+	static bool DisconnectPins(UBlueprint* Blueprint, const FString& GraphName, const FString& FromNode, FName FromPin, const FString& ToNode, FName ToPin);
+
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Editor")
 	static FString SetPinDefault(UBlueprint* Blueprint, const FString& GraphName, const FString& NodeName, FName PinName, const FString& NewValue);
 

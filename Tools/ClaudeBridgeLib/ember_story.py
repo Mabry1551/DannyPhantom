@@ -107,8 +107,8 @@ def friend(label, who, loc, yaw, missions, folder):
     i = a.get_editor_property("interactable"); i.set_editor_property("interact_tag", "NoTalk"); i.set_editor_property("only_during_objective", True)
     return a
 N = importlib.reload(sys.modules["make_npcs"]) if "make_npcs" in sys.modules else importlib.import_module("make_npcs")
-WALK = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Walk_Fwd.Tutorial_Walk_Fwd")
-IDLE = unreal.load_object(None, "/Engine/Tutorial/SubEditors/TutorialAssets/Character/Tutorial_Idle.Tutorial_Idle")
+WALK = unreal.load_object(None, "/Game/Characters/NPCs/Animations/A_NPC_Walk.A_NPC_Walk")
+IDLE = unreal.load_object(None, "/Game/Characters/NPCs/Animations/A_NPC_Idle.A_NPC_Idle")
 def crowd(label, a_pt, b_pt, count, classes, missions, face, folder, flee_flag="None", flee_tag="None"):
     a = spawn(unreal.DPCitizenPath, label, a_pt, folder=folder)
     sp = a.get_editor_property("spline"); sp.clear_spline_points(False)

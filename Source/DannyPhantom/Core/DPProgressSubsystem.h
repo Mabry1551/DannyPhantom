@@ -137,6 +137,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Danny Phantom|Story")
 	bool IsMissionComplete(FName MissionId) const;
 
+	/** The tutorial (missions M1 and M2, before Danny's powers) is over: flag TutorialOver, or M2 done (old saves). */
+	static bool IsTutorialOver(const UObject* WorldContextObject);
+	/** During the tutorial only Fenton Works, the town (OpenWorldMap) and any map the active mission's own steps name can be travelled to. */
+	static bool TutorialAllowsMap(const UObject* WorldContextObject, FName Map);
+
 	UFUNCTION(BlueprintCallable, Category = "Danny Phantom|Story")
 	void SetStoryFlag(FName Flag, bool bValue = true);
 

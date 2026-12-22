@@ -1,4 +1,7 @@
 #include "Combat/DPCombatSubsystem.h"
+#include "Combat/DPArmour.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "Audio/SndGameSound.h"
 
 #include "Combat/DPHomingSubsystem.h"
@@ -9,6 +12,8 @@
 #include "Animation/AnimMontage.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Economy/EcoWalletSubsystem.h"
 #include "Missions/DPMissionSubsystem.h"
 #include "Components/MeshComponent.h"
 #include "InputCoreTypes.h"
@@ -34,6 +39,11 @@ static TAutoConsoleVariable<float> CVarDPAttackModeRate(TEXT("DP.AttackModeRate"
 static TAutoConsoleVariable<int32> CVarDPLockCamera(TEXT("DP.LockCamera"), 1, TEXT("1: while locked on, the camera centres the target. 0: left to the Blueprint."));
 static TAutoConsoleVariable<float> CVarDPGhostHealDelay(TEXT("DP.GhostHealDelay"), 10.f, TEXT("Seconds a ghost must go without being hit before it may heal itself."));
 static TAutoConsoleVariable<float> CVarDPGhostHealRate(TEXT("DP.GhostHealRate"), 3.f, TEXT("Health per second a ghost may heal itself after that wait. Below 0 leaves the Blueprint's own healing alone."));
+static TAutoConsoleVariable<int32> CVarDPDashLevel(TEXT("DP.DashLevel"), 0, TEXT("Testing: 1, 2 or 3 forces the dash's level. 0: the level bought at the lab computer."));
+static TAutoConsoleVariable<float> CVarDPDashLevel2(TEXT("DP.DashLevel2Scale"), 1.2f, TEXT("How much faster the dash launches at level 2 (distance grows about with the square of this)."));
+static TAutoConsoleVariable<float> CVarDPDashLevel3(TEXT("DP.DashLevel3Scale"), 1.4f, TEXT("How much faster the dash launches at level 3."));
+static TAutoConsoleVariable<float> CVarDPDashCooldown3(TEXT("DP.DashLevel3Cooldown"), 0.7f, TEXT("Seconds between dashes at level 3 (0.9 below that)."));
+static TAutoConsoleVariable<int32> CVarDPLogHits(TEXT("DP.LogHits"), 0, TEXT("1: write every attack that reaches something to the log (attack, target, how it was dealt)."));
 static TAutoConsoleVariable<float> CVarDPShotGap(TEXT("DP.EnemyShotGap"), 0.5f, TEXT("Seconds that must pass between two flying ghosts' shots."));
 
 namespace
@@ -307,8 +317,12 @@ bool UDPCombatSubsystem::DealDamage(const UObject* WorldContextObject, AActor* T
 	return true;
 }
 
-bool UDPCombatSubsystem::RequestShot(const AActor*)
+bool UDPCombatSubsystem::RequestShot(const AActor* Ghost)
 {
+	if (IsFrozen(Ghost))
+	{
+		return false;       // frozen solid: no shots
+	}
 	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
 	if (Now - LastShotTime < CVarDPShotGap.GetValueOnGameThread())
 	{
@@ -669,6 +683,53 @@ void UDPCombatSubsystem::TickBeamPose(APawn* Player)
 	}
 }
 
+float UDPCombatSubsystem::LastDashTime = -100.f;
+
+int32 UDPCombatSubsystem::GetDashLevel(const UObject* WorldContextObject)
+{
+	const int32 Forced = CVarDPDashLevel.GetValueOnGameThread();
+	if (Forced > 0)
+	{
+		return FMath::Clamp(Forced, 1, 3);
+	}
+	const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull) : nullptr;
+	const UEcoWalletSubsystem* Wallet = (World && World->GetGameInstance()) ? World->GetGameInstance()->GetSubsystem<UEcoWalletSubsystem>() : nullptr;
+	return FMath::Clamp(1 + FMath::RoundToInt(Wallet ? Wallet->GetEffectTotal(TEXT("DashLevel")) : 0.f), 1, 3);
+}
+
+void UDPCombatSubsystem::TickEnemyTraceBlock(float DeltaTime)
+{
+	EnemyBlockClock -= DeltaTime;
+	if (EnemyBlockClock > 0.f)
+	{
+		return;
+	}
+	EnemyBlockClock = 0.5f;
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
+	{
+		ACharacter* C = *It;
+		UCapsuleComponent* Capsule = C->GetCapsuleComponent();
+		if (!Capsule || C == Player)
+		{
+			continue;
+		}
+		const bool bEnemy = (C->ActorHasTag(TEXT("Enemy")) || C->ActorHasTag(TEXT("Boss"))) && !C->IsHidden() && C->GetActorEnableCollision();
+		const bool bMine = EnemyBlockers.Contains(Capsule);
+		if (bEnemy && Capsule->GetCollisionResponseToChannel(ECC_Visibility) != ECR_Block)
+		{
+			Capsule->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+			EnemyBlockers.Add(Capsule);
+			UE_LOG(LogDannyPhantom, Verbose, TEXT("%s can now be hit by beams"), *C->GetName());
+		}
+		else if (!bEnemy && bMine)
+		{
+			Capsule->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);     // hidden, cloaked or friendly again: beams pass
+			EnemyBlockers.Remove(Capsule);
+		}
+	}
+}
+
 void UDPCombatSubsystem::Dodge()
 {
 	ACharacter* Character = Cast<ACharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
@@ -684,12 +745,20 @@ void UDPCombatSubsystem::Dodge()
 	const bool bFlying = Character->GetCharacterMovement()->IsFlying();
 	if (!bFlying) { Dir.Z = 0.f; }
 	Dir = Dir.GetSafeNormal();
-	Character->LaunchCharacter(Dir * (bFlying ? 2600.f : 1500.f) + FVector(0.f, 0.f, bFlying ? 0.f : 140.f), true, !bFlying);
-	UDPPlayerGuardSubsystem::MakeSafe(this, 0.4f);
-	Flash(Character, FLinearColor(0.3f, 0.9f, 1.f), 0.3f);
-	DodgeCooldown = 0.9f;
-	UE_LOG(LogDannyPhantom, Log, TEXT("Dodge"));
-	UGameSoundLibrary::PlayGameSound(this, TEXT("Dodge"), Character->GetActorLocation(), true);
+	const int32 Level = GetDashLevel(this);
+	const float Scale = Level >= 3 ? CVarDPDashLevel3.GetValueOnGameThread() : (Level == 2 ? CVarDPDashLevel2.GetValueOnGameThread() : 1.f);
+	Character->LaunchCharacter(Dir * (bFlying ? 2600.f : 1500.f) * Scale + FVector(0.f, 0.f, bFlying ? 0.f : 140.f), true, !bFlying);
+	UDPPlayerGuardSubsystem::MakeSafe(this, 0.4f * FMath::Max(Scale, 1.f));        // safe for the whole (longer) dash
+	Flash(Character, FLinearColor(0.3f, 0.9f, 1.f), 0.3f + 0.1f * (Level - 1));
+	DodgeCooldown = Level >= 3 ? CVarDPDashCooldown3.GetValueOnGameThread() : 0.9f;
+	LastDashTime = GetWorld()->GetTimeSeconds();
+	UE_LOG(LogDannyPhantom, Log, TEXT("Dash (level %d)"), Level);
+	UGameSoundLibrary::PlayGameSound(this, TEXT("DashWhoosh"), Character->GetActorLocation(), true);
+	if (UNiagaraSystem* Trail = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FX/Dash/NS_DashTrail.NS_DashTrail"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+	{
+		// a burst of ghost light where he left from; bigger the higher the dash level
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Trail, Character->GetActorLocation(), Dir.Rotation(), FVector(0.8f + 0.2f * Level));
+	}
 }
 
 void UDPCombatSubsystem::Tick(float DeltaTime)
@@ -697,6 +766,8 @@ void UDPCombatSubsystem::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	DodgeCooldown = FMath::Max(0.f, DodgeCooldown - DeltaTime);
 	SlotsAge += DeltaTime;
+	TickEnemyTraceBlock(DeltaTime);
+	TickIce(DeltaTime);
 
 	// flashes and freezes run out
 	for (int32 i = Flashes.Num() - 1; i >= 0; --i)
@@ -858,6 +929,15 @@ void UDPCombatSubsystem::Tick(float DeltaTime)
 #include "Kismet/KismetSystemLibrary.h"
 #include "LatentActions.h"
 #include "Bosses/DPLunchLadyBoss.h"
+#include "Bosses/DPEmberBoss.h"
+#include "Combat/DPHittable.h"
+#include "AIController.h"
+#include "BrainComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "Core/DPStealthSubsystem.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "World/DPTraffic.h"
 #include "Reputation/DPReputationGlue.h"
 
@@ -939,6 +1019,19 @@ bool UDPCombatSubsystem::CallOldDamageEvent(AActor* Target, int32 Size)
 
 void UDPCombatSubsystem::ShowDamageNumber(const AActor* Target, float Amount, const FString& Label, bool bOnPlayer)
 {
+	// every landed hit on an enemy also sounds: the hit itself (beam sizzle, ecto splash) and the ghost's cry, a few a second at most
+	if (Target && !bOnPlayer && Amount > 0.f)
+	{
+		static double LastCry = 0.0;
+		const double Now = FPlatformTime::Seconds();
+		const FName Hit = Label.Contains(TEXT("Beam")) ? FName(TEXT("BeamHit")) : (Label.Contains(TEXT("Orb")) || Label.Contains(TEXT("Ball"))) ? FName(TEXT("EctoBlastHit")) : NAME_None;
+		if (!Hit.IsNone()) { UGameSoundLibrary::PlayGameSound(this, Hit, Target->GetActorLocation(), true); }
+		if (Now - LastCry > 0.3 && Target->ActorHasTag(TEXT("Enemy")) && !IsBossActor(Target))      // (bosses have their own voices)
+		{
+			LastCry = Now;
+			UGameSoundLibrary::PlayGameSound(this, FName(*FString::Printf(TEXT("GhostHurt%d"), FMath::RandRange(1, 2))), Target->GetActorLocation(), true);
+		}
+	}
 #if ENABLE_DRAW_DEBUG
 	if (Target && CVarDPShowDamage.GetValueOnGameThread() != 0 && GetWorld())
 	{
@@ -950,9 +1043,9 @@ void UDPCombatSubsystem::ShowDamageNumber(const AActor* Target, float Amount, co
 }
 
 // Danny being hurt: the Blueprint's own chain still redraws his bar and checks for defeat.
-bool UDPCombatSubsystem::HurtPlayer(APawn* Player, const FDPAttackRow& Row, FName Name)
+bool UDPCombatSubsystem::HurtPlayer(APawn* Player, const FDPAttackRow& Row, FName Name, bool bUnblockable)
 {
-	if (UDPPlayerGuardSubsystem::IsPlayerHitSafe(Player) || ReadBool(Player, TEXT("isBlocking?")))
+	if (!bUnblockable && (UDPPlayerGuardSubsystem::IsPlayerHitSafe(Player) || ReadBool(Player, TEXT("isBlocking?"))))
 	{
 		if (ReadBool(Player, TEXT("isBlocking?"))) { UGameSoundLibrary::PlayGameSound(this, TEXT("ShieldBlock"), Player->GetActorLocation(), true); }
 		return false;       // inside the safe moment after a hit, or the shield took it (the Blueprint's own rule)
@@ -973,7 +1066,8 @@ bool UDPCombatSubsystem::HurtPlayer(APawn* Player, const FDPAttackRow& Row, FNam
 		Heal.BindUFunction(Player, TEXT("Start Healing"));
 		UKismetSystemLibrary::K2_SetTimerDelegate(Heal, 8.f, false);
 	}
-	const double Final = FMath::Max(Health - Row.Damage, 0.0);
+	const float Taken = UDPArmourComponent::IsWearing(Player) ? Row.Damage * 0.5f : Row.Damage;      // the armour takes half
+	const double Final = FMath::Max(Health - Taken, 0.0);
 	double Amp = 0.0;
 	UDPPowerLibrary::CallStat(Player, TEXT("Stat Check"), TEXT("NewEnumerator1"), 0.0, Max);
 	if (Player->FindFunction(TEXT("Damage Minor")) && ReadDouble(Player, TEXT("DamageAmplifier"), Amp))
@@ -989,6 +1083,7 @@ bool UDPCombatSubsystem::HurtPlayer(APawn* Player, const FDPAttackRow& Row, FNam
 		CallNoParams(Player, TEXT("HealthCheck"));
 	}
 	ShowDamageNumber(Player, Row.Damage, Name.ToString(), true);
+	UGameSoundLibrary::PlayGameSound(this, *FString::Printf(TEXT("PlayerHurt%d"), FMath::RandRange(1, 3)), Player->GetActorLocation(), true);
 	return true;
 }
 
@@ -1019,6 +1114,12 @@ bool UDPCombatSubsystem::DealAttack(const UObject* WorldContextObject, AActor* T
 		if (FindAttack(EnemyName, Row)) { Name = EnemyName; bFound = true; }
 	}
 	if (!bFound) { bFound = FindAttack(Name, Row); }
+	if (CVarDPLogHits.GetValueOnGameThread() != 0)
+	{
+		UE_LOG(LogDannyPhantom, Log, TEXT("Hit: %s on %s (%s)"), *Name.ToString(), *Target->GetName(),
+			bPlayer ? TEXT("the player") : Cast<ADPSkulkerBoss>(Target) ? TEXT("Skulker's own health") : Cast<ADPLunchLadyBoss>(Target) ? TEXT("Lunch Lady's own health")
+			: Target->FindFunction(TEXT("DamagePawn(Enum)")) ? TEXT("its Blueprint's damage event") : TEXT("NOTHING TAKES IT"));
+	}
 	if (!bFound)
 	{
 		UE_LOG(LogDannyPhantom, Warning, TEXT("No row '%s' in the balance table: dealt as an old small hit"), *Name.ToString());
@@ -1028,6 +1129,30 @@ bool UDPCombatSubsystem::DealAttack(const UObject* WorldContextObject, AActor* T
 	if (bPlayer)
 	{
 		return Combat->HurtPlayer(Player, Row, Name);
+	}
+	// deliberately protected right now (Technus behind his screens, a boss between phases): show it, do nothing
+	if (Target->ActorHasTag(TEXT("Immune")))
+	{
+		Combat->ShowImmune(Target);
+		return false;
+	}
+	// the Ice Beam freezes; a solid hit on a frozen enemy shatters the ice for double damage
+	if (Name == TEXT("IceBeam") && !(Cast<IDPHittable>(Target) && !Target->IsA<ACharacter>()))      // (not things like the rift)
+	{
+		Combat->AddIce(Target);
+	}
+	else if (IsFrozen(Target) && (Name.ToString().StartsWith(TEXT("Punch")) || Name == TEXT("EctoOrb") || Name == TEXT("FingerBlast")))
+	{
+		Row.Damage *= 2.f;
+		Combat->EndIce(Target, Combat->Ice.FindChecked(Target), true);
+	}
+	// newer enemies keep their own health and only need this one entry point
+	if (IDPHittable* Hittable = Cast<IDPHittable>(Target))
+	{
+		const bool bTook = Hittable->TakePlayerHit(Row.Damage, Name, Causer);
+		if (bTook) { Combat->ShowDamageNumber(Target, Row.Damage, Name.ToString(), false); }
+		else { Combat->ShowImmune(Target); }
+		return bTook;
 	}
 	// a boss that keeps its own health: scaled against the ecto orb, which is what its fight was tuned with
 	if (ADPSkulkerBoss* Skulker = Cast<ADPSkulkerBoss>(Target))
@@ -1096,14 +1221,282 @@ bool UDPCombatSubsystem::DealAttack(const UObject* WorldContextObject, AActor* T
 		}
 		return true;
 	}
-	// anything else that listens to the old event (Ember, loudspeakers, targets): one hit, as before
+	// anything else that listens to the old event (Ember, loudspeakers, targets): one hit, as before. A beam deals a
+	// small amount many times a second, so its ticks add up and count as a hit each time they reach an Ecto Ball's worth.
 	if (bHasOld)
 	{
-		CallOldDamageEvent(Target, FMath::Clamp(Row.Effect, 0, 3));
+		int32 Hits = 1;
+		if (Name.ToString().Contains(TEXT("Beam")))
+		{
+			FDPAttackRow Orb;
+			const float Reference = (FindAttack(TEXT("EctoOrb"), Orb) && Orb.Damage > 0.f) ? Orb.Damage : 20.f;
+			float& Credit = Combat->HitCredit.FindOrAdd(Target);
+			Credit += Row.Damage / Reference;
+			Hits = FMath::FloorToInt(Credit);
+			Credit -= Hits;
+		}
+		for (int32 i = 0; i < Hits && IsValid(Target); ++i)
+		{
+			CallOldDamageEvent(Target, FMath::Clamp(Row.Effect, 0, 3));
+		}
 		Combat->ShowDamageNumber(Target, Row.Damage, Name.ToString(), false);
 		return true;
 	}
 	return false;
+}
+
+void UDPCombatSubsystem::ShowImmune(AActor* Target)
+{
+	if (!IsValid(Target) || !GetWorld())
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	float& Last = ImmuneShownAt.FindOrAdd(Target);
+	if (Now - Last < 0.35f)
+	{
+		return;
+	}
+	Last = Now;
+	Flash(Target, FLinearColor(0.45f, 0.5f, 0.6f), 0.12f);
+	UGameSoundLibrary::PlayGameSound(this, TEXT("NoEffect"), Target->GetActorLocation(), true);
+	ShowDamageNumber(Target, 0.f, TEXT("no effect"), false);
+}
+
+bool UDPCombatSubsystem::IsBossActor(const AActor* Actor)
+{
+	if (!Actor)
+	{
+		return false;
+	}
+	if (const IDPHittable* Hittable = Cast<IDPHittable>(Actor))
+	{
+		return Hittable->IsBossForHits();
+	}
+	return Actor->ActorHasTag(TEXT("Boss")) || Actor->IsA<ADPSkulkerBoss>() || Actor->IsA<ADPLunchLadyBoss>() || Actor->IsA<ADPEmberBoss>();
+}
+
+bool UDPCombatSubsystem::HurtPlayerUnblockable(const UObject* WorldContextObject, FName AttackName)
+{
+	UDPCombatSubsystem* Combat = Get(WorldContextObject);
+	APawn* Player = Combat ? UGameplayStatics::GetPlayerPawn(Combat, 0) : nullptr;
+	FDPAttackRow Row;
+	if (!Player || !FindAttack(AttackName, Row))
+	{
+		return false;
+	}
+	return Combat->HurtPlayer(Player, Row, AttackName, true);
+}
+
+void UDPCombatSubsystem::StripPlayerPowers(const UObject* WorldContextObject)
+{
+	UDPCombatSubsystem* Combat = Get(WorldContextObject);
+	APawn* Player = Combat ? UGameplayStatics::GetPlayerPawn(Combat, 0) : nullptr;
+	if (!Player)
+	{
+		return;
+	}
+	UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(Player);
+	if (Progress) { Progress->SetScriptedOverride(true); }        // (his toggles check the power rules; these are forced)
+	if (ReadBool(Player, TEXT("isBlocking?"))) { CallNoParams(Player, TEXT("Destroy Shield")); }
+	if (ReadBool(Player, TEXT("isIntangible?"))) { CallNoParams(Player, TEXT("Activate Intangibility")); }     // a toggle: switches it off
+	if (Progress) { Progress->SetScriptedOverride(false); }
+	if (UDPStealthSubsystem* Stealth = UDPStealthSubsystem::Get(Player)) { Stealth->ForceVisible(0.f); }
+	if (ReadBool(Player, TEXT("GoneGhost?")))
+	{
+		if (Progress) { Progress->SetScriptedOverride(true); }
+		CallNoParams(Player, TEXT("GoGhost"));                  // also a toggle: back to Danny Fenton
+		if (Progress) { Progress->SetScriptedOverride(false); }
+	}
+	UDPPlayerGuardSubsystem::MakeSafe(Player, 1.f);              // nothing else lands while he changes back
+	UE_LOG(LogDannyPhantom, Log, TEXT("Danny's powers were knocked out of him"));
+}
+
+bool UDPCombatSubsystem::IsFrozen(const AActor* Actor)
+{
+	const UDPCombatSubsystem* Combat = Actor ? Get(Actor) : nullptr;
+	const FIce* S = Combat ? Combat->Ice.Find(Actor) : nullptr;
+	return S && S->FrozenLeft > 0.f;
+}
+
+void UDPCombatSubsystem::AddIce(AActor* Target)
+{
+	if (!IsValid(Target) || !GetWorld())
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	FIce& S = Ice.FindOrAdd(Target);
+	if (S.FrozenLeft > 0.f || S.SlowLeft > 0.f)
+	{
+		S.LastHit = Now;
+		return;
+	}
+	const UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(Target);
+	const int32 Level = FMath::Clamp(Progress ? Progress->GetPowerLevel(EDPPower::IceBeam) : 1, 1, 3);
+	static const float FillSeconds[3] = { 1.5f, 1.1f, 0.8f };
+	S.Meter += FMath::Clamp(Now - S.LastHit, 0.05f, 0.3f) / FillSeconds[Level - 1];
+	S.LastHit = Now;
+	if (S.Meter < 1.f)
+	{
+		return;
+	}
+	S.Meter = 0.f;
+	if (IsBossActor(Target))
+	{
+		S.SlowLeft = 2.f;                                    // a boss is only slowed: its fight cannot be skipped
+		Target->CustomTimeDilation = 0.5f;
+		Flash(Target, FLinearColor(0.55f, 0.85f, 1.f), 2.f);
+		UGameSoundLibrary::PlayGameSound(this, TEXT("IceSlow"), Target->GetActorLocation(), true);
+		return;
+	}
+	FreezeSolid(Target, S);
+}
+
+void UDPCombatSubsystem::FreezeSolid(AActor* Target, FIce& S)
+{
+	const UDPProgressSubsystem* Progress = UDPProgressSubsystem::Get(Target);
+	const int32 Level = FMath::Clamp(Progress ? Progress->GetPowerLevel(EDPPower::IceBeam) : 1, 1, 3);
+	static const float FrozenFor[3] = { 4.f, 5.f, 6.f };
+	S.FrozenLeft = FrozenFor[Level - 1];
+	Target->CustomTimeDilation = 0.001f;
+	Target->Tags.AddUnique(TEXT("Frozen"));
+	if (APawn* Pawn = Cast<APawn>(Target))
+	{
+		if (AAIController* AI = Cast<AAIController>(Pawn->GetController()))
+		{
+			AI->StopMovement();
+			if (UBrainComponent* Brain = AI->GetBrainComponent()) { Brain->PauseLogic(TEXT("Frozen")); }
+		}
+	}
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FX/Ice/SM_IceBlock.SM_IceBlock"));
+	if (Mesh && Target->GetRootComponent())
+	{
+		UStaticMeshComponent* Block = NewObject<UStaticMeshComponent>(Target, NAME_None, RF_Transient);
+		Block->SetStaticMesh(Mesh);
+		Block->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Block->SetCastShadow(false);
+		Block->SetupAttachment(Target->GetRootComponent());
+		Block->RegisterComponent();
+		FVector Origin, Extent;
+		Target->GetActorBounds(true, Origin, Extent);
+		Block->SetWorldLocation(Origin);
+		Block->SetWorldRotation(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f));
+		Block->SetWorldScale3D(FVector(FMath::Max(Extent.X, Extent.Y) * 2.4f / 100.f, FMath::Max(Extent.X, Extent.Y) * 2.4f / 100.f, Extent.Z * 2.3f / 100.f).ComponentMax(FVector(0.6f)));
+		S.Block = Block;
+		S.BlockMat = Block->CreateAndSetMaterialInstanceDynamic(0);
+	}
+	UGameSoundLibrary::PlayGameSound(this, TEXT("IceFreeze"), Target->GetActorLocation(), true);
+	UE_LOG(LogDannyPhantom, Log, TEXT("%s frozen solid for %.0f s"), *Target->GetName(), S.FrozenLeft);
+}
+
+void UDPCombatSubsystem::EndIce(AActor* Target, FIce& S, bool bShatter)
+{
+	const FVector At = S.Block.IsValid() ? S.Block->GetComponentLocation() : (Target ? Target->GetActorLocation() : FVector::ZeroVector);
+	if (S.Block.IsValid()) { S.Block->DestroyComponent(); }
+	S.Block = nullptr;
+	S.BlockMat = nullptr;
+	S.FrozenLeft = 0.f;
+	S.Meter = 0.f;
+	if (IsValid(Target))
+	{
+		Target->CustomTimeDilation = 1.f;
+		Target->Tags.Remove(TEXT("Frozen"));
+		if (APawn* Pawn = Cast<APawn>(Target))
+		{
+			if (AAIController* AI = Cast<AAIController>(Pawn->GetController()))
+			{
+				if (UBrainComponent* Brain = AI->GetBrainComponent()) { Brain->ResumeLogic(TEXT("Frozen")); }
+			}
+		}
+	}
+	if (bShatter)
+	{
+		if (UNiagaraSystem* FX = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/FX/Layered/NS_IceShatter.NS_IceShatter")))
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, FX, At);
+		}
+		UGameSoundLibrary::PlayGameSound(this, TEXT("IceShatter"), At, true);
+		JoltCamera(0.5f);
+	}
+	else
+	{
+		UGameSoundLibrary::PlayGameSound(this, TEXT("IceThaw"), At, true);
+	}
+}
+
+void UDPCombatSubsystem::TickIce(float DeltaTime)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	for (auto It = Ice.CreateIterator(); It; ++It)
+	{
+		AActor* A = It.Key().Get();
+		FIce& S = It.Value();
+		if (!A)
+		{
+			if (S.Block.IsValid()) { S.Block->DestroyComponent(); }
+			It.RemoveCurrent();
+			continue;
+		}
+		if (S.FrozenLeft > 0.f)
+		{
+			S.FrozenLeft -= DeltaTime;
+			A->CustomTimeDilation = 0.001f;               // stays frozen even if a punch's short freeze put time back
+			if (UMaterialInstanceDynamic* M = S.BlockMat.Get())
+			{
+				// the last second it cracks and flickers before it breaks
+				M->SetScalarParameterValue(TEXT("Fade"), S.FrozenLeft < 1.f ? 0.55f + 0.45f * FMath::Abs(FMath::Sin(S.FrozenLeft * 18.f)) : 1.f);
+			}
+			if (S.FrozenLeft <= 0.f)
+			{
+				EndIce(A, S, false);
+				It.RemoveCurrent();
+			}
+			continue;
+		}
+		if (S.SlowLeft > 0.f)
+		{
+			S.SlowLeft -= DeltaTime;
+			if (S.SlowLeft <= 0.f)
+			{
+				A->CustomTimeDilation = 1.f;
+				It.RemoveCurrent();
+			}
+			continue;
+		}
+		if (Now - S.LastHit > 0.6f)
+		{
+			S.Meter -= DeltaTime;                         // the beam moved off it: the frost melts away
+			if (S.Meter <= 0.f) { It.RemoveCurrent(); }
+		}
+	}
+}
+
+void UDPCombatSubsystem::GhostlyWail(AActor* Danny)
+{
+	UWorld* World = Danny ? Danny->GetWorld() : nullptr;
+	if (!World)
+	{
+		return;
+	}
+	const float Reach = 850.f;       // the same reach as the wail's own ring in his Blueprint
+	TArray<AActor*> Caught;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* A = *It;
+		if (A != Danny && !A->IsHidden() && A->ActorHasTag(TEXT("Enemy")) && FVector::Dist(A->GetActorLocation(), Danny->GetActorLocation()) <= Reach + A->GetSimpleCollisionRadius())
+		{
+			Caught.Add(A);
+		}
+	}
+	for (AActor* A : Caught)
+	{
+		if (IsValid(A))
+		{
+			DealAttack(Danny, A, IsBossActor(A) ? FName(TEXT("WailBoss")) : FName(TEXT("Wail")), Danny);
+		}
+	}
+	UE_LOG(LogDannyPhantom, Log, TEXT("Ghostly Wail: %d enemies caught"), Caught.Num());
 }
 
 // =====================================================================================================================
@@ -1112,6 +1505,7 @@ bool UDPCombatSubsystem::DealAttack(const UObject* WorldContextObject, AActor* T
 
 void UDPCombatSubsystem::StartPunch(APawn* Player, int32 Step, float HitDelay)
 {
+	if (Player) { UGameSoundLibrary::PlayGameSound(this, *FString::Printf(TEXT("PunchSwing%d"), FMath::Clamp(Step, 1, 3)), Player->GetActorLocation(), true); }
 	const float Now = GetWorld()->GetTimeSeconds();
 	ComboStep = Step;
 	PendingPunchStep = Step;
@@ -1219,7 +1613,8 @@ void UDPCombatSubsystem::LandPunch(APawn* Player)
 		return;
 	}
 	static const FName Rows[3] = { TEXT("Punch1"), TEXT("Punch2"), TEXT("Punch3") };
-	DealAttack(Player, Best, Rows[Step - 1], Player);
+	DealAttack(Player, Best, UDPArmourComponent::IsWearing(Player) ? FName(TEXT("SuitPunch")) : ReadBool(Player, TEXT("GoneGhost?")) ? Rows[Step - 1] : FName(TEXT("FentonPunch")), Player);     // human Danny hits much softer; the armour much harder
+	if (IsValid(Best)) { UGameSoundLibrary::PlayGameSound(this, *FString::Printf(TEXT("PunchHit%d"), Step), Best->GetActorLocation(), true); }
 	JoltCamera(Step == 3 ? 0.8f : 0.3f);
 	if (Step == 3 && IsValid(Best))
 	{
@@ -1236,8 +1631,12 @@ void UDPCombatSubsystem::LandPunch(APawn* Player)
 // Enemies on foot: a glow before the attack, and taking turns
 // =====================================================================================================================
 
-bool UDPCombatSubsystem::RequestAttackTurn(const AActor*)
+bool UDPCombatSubsystem::RequestAttackTurn(const AActor* Attacker)
 {
+	if (IsFrozen(Attacker))
+	{
+		return false;
+	}
 	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
 	AttackTurns.RemoveAll([Now](float T) { return Now - T > 1.2f; });
 	if (AttackTurns.Num() >= FMath::Max(CVarDPEnemyAttackers.GetValueOnGameThread(), 1))
